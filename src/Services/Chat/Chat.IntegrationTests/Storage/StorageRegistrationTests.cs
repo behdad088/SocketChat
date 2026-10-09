@@ -19,6 +19,7 @@ public class StorageRegistrationTests
     [InlineData(typeof(SetChannelPreferences))]
     [InlineData(typeof(ListUserChannels))]
     [InlineData(typeof(MarkChannelRead))]
+    [InlineData(typeof(PersistMessage))]
     public void AddChatStorage_RegistersTheStorageOperation(Type operation)
     {
         using var provider = new ServiceCollection()
