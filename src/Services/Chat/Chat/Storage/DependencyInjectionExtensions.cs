@@ -61,6 +61,12 @@ public static class DependencyInjectionExtensions
 
         services.AddSingleton<GetMessageChangesQuery>();
         services.AddSingleton<GetMessageChanges>(sp => sp.GetRequiredService<GetMessageChangesQuery>().Execute);
+
+        services.AddSingleton<EditMessageCommand>();
+        services.AddSingleton<EditMessage>(sp => sp.GetRequiredService<EditMessageCommand>().Execute);
+
+        services.AddSingleton<DeleteMessageCommand>();
+        services.AddSingleton<DeleteMessage>(sp => sp.GetRequiredService<DeleteMessageCommand>().Execute);
         
         return services;
     }

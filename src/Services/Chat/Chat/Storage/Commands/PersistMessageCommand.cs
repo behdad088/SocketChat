@@ -67,12 +67,13 @@ public class PersistMessageCommand
 
         var recipientId = conversation.Participants.Single(participant => participant != parameters.SenderId);
         var preview = Preview(parameters.Content);
-        foreach (var channelId in new[]
-                 {
-                     UserChannelDocument.CreateId(parameters.SenderId, recipientId),
-                     UserChannelDocument.CreateId(recipientId, parameters.SenderId)
-                 })
+        // Postgres locks rows in statement order, so every save that writes both channel rows patches them
+        // in Participants order; a message saved alongside an edit or delete would otherwise deadlock.
+        foreach (var userId in conversation.Participants)
         {
+            var channelId = UserChannelDocument.CreateId(
+                userId, userId == parameters.SenderId ? recipientId : parameters.SenderId);
+
             session.Patch<UserChannelDocument>(channel =>
                     channel.Id == channelId &&
                     (channel.LastMessageId == null || channel.LastMessageId.CompareTo(parameters.MessageId) < 0))
@@ -83,13 +84,13 @@ public class PersistMessageCommand
             session.Patch<UserChannelDocument>(channel =>
                     channel.Id == channelId && channel.State == ChannelState.Archived)
                 .Set(channel => channel.State, ChannelState.Active);
-        }
 
-        var recipientChannelId = UserChannelDocument.CreateId(recipientId, parameters.SenderId);
-        session.Patch<UserChannelDocument>(channel =>
-                channel.Id == recipientChannelId &&
-                (channel.LastReadMessageId == null || channel.LastReadMessageId.CompareTo(parameters.MessageId) < 0))
-            .Increment(channel => channel.TotalUnreadMessages);
+            if (userId == recipientId)
+                session.Patch<UserChannelDocument>(channel =>
+                        channel.Id == channelId &&
+                        (channel.LastReadMessageId == null || channel.LastReadMessageId.CompareTo(parameters.MessageId) < 0))
+                    .Increment(channel => channel.TotalUnreadMessages);
+        }
 
         return new PersistMessageResult.Persisted();
     }
