@@ -146,7 +146,7 @@ NOTE: Adding or removing a reaction does NOT increment `Version` or create a ver
 **Access patterns**
 *  **Id**: {message id}. to get a single message.
 *  **ConversationId + Id cursor**: to page through the messages in a conversation, newest first (keyset pagination: `ConversationId = ? AND Id < {cursor} ORDER BY Id DESC LIMIT n`).
-*  **ConversationId + Id / RevisionId cursors**: the reconnect delta sync from the chat message ADR (`ConversationId = ? AND (Id > {id cursor} OR RevisionId > {revision cursor})`).
+*  **ConversationId + Id / RevisionId cursors**: the reconnect catch-up from the chat message ADR, batched across conversations in one round trip. Per conversation it returns new messages (`Id` above the id checkpoint) and changed older messages (`RevisionId` above the revision checkpoint, `Id` at or below the id checkpoint). Both checkpoints are first moved back 60 seconds by their ULID timestamp: ids and revision ids are minted before they are saved, and saves can finish out of order, so a change can be saved after a client's checkpoint has passed it. Clients merge by id, so the overlap is harmless. This only holds while every message is saved within 60 seconds of its id being minted: retries of a failed save have to fit in that window, or a client whose checkpoint has already passed the message can miss it. Clients advance their revision checkpoint only from catch-up results, because a page load can return a newer revision without the changes before it. Each set returns at most a limit of messages; if either has more, the conversation is incomplete and the client discards its cached messages for that conversation and reloads its newest page instead.
 
 **indexes**
 *  **Id**: primary key

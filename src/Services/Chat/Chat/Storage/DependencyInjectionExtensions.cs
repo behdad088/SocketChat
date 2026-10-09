@@ -52,6 +52,15 @@ public static class DependencyInjectionExtensions
 
         services.AddSingleton<PersistMessageCommand>();
         services.AddSingleton<PersistMessage>(sp => sp.GetRequiredService<PersistMessageCommand>().Execute);
+
+        services.AddSingleton<GetMessageQuery>();
+        services.AddSingleton<GetMessage>(sp => sp.GetRequiredService<GetMessageQuery>().Execute);
+
+        services.AddSingleton<GetMessagesPageQuery>();
+        services.AddSingleton<GetMessagesPage>(sp => sp.GetRequiredService<GetMessagesPageQuery>().Execute);
+
+        services.AddSingleton<GetMessageChangesQuery>();
+        services.AddSingleton<GetMessageChanges>(sp => sp.GetRequiredService<GetMessageChangesQuery>().Execute);
         
         return services;
     }
