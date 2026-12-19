@@ -72,6 +72,21 @@ services:
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
 
+  redis:
+    container_name: redis
+    restart: unless-stopped
+    # Append-only persistence: Redis holds the only copy of a chat message that isn't saved yet.
+    command: [ "redis-server", "--appendonly", "yes", "--appendfsync", "everysec" ]
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
   identity.api:
     container_name: identity.api
     restart: unless-stopped
@@ -134,12 +149,15 @@ services:
       - Authentication__Authority=https://localhost:7063
       - Authentication__Audience=chat
       - Authentication__MetadataAddress=https://identity.api:8081/.well-known/openid-configuration
+      - ConnectionStrings__Redis=redis:6379
       - Logger__elasticsearch=http://elasticsearch:9200
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
     depends_on:
       chatDb:
         condition: service_healthy
       identity.api:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     ports:
       - "7001:8080"

@@ -57,6 +57,11 @@
     networks:
       - data
 
+  redis:
+    image: redis:7-alpine
+    networks:
+      - data
+
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:7.17.27
     networks:
@@ -101,3 +106,4 @@ volumes:
   mailpit_data:
   elasticsearch-data:
   rabbitmq_data:
+  redis_data:

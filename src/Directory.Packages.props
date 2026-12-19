@@ -3,7 +3,7 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="AspNetCore.HealthChecks.Redis" Version="8.0.1"/>
+    <PackageVersion Include="AspNetCore.HealthChecks.Redis" Version="9.0.0"/>
     <PackageVersion Include="Cnblogs.IdentityModel.AspNetCore.OAuth2Introspection" Version="7.0.0"/>
     <PackageVersion Include="FastEndpoints" Version="7.0.1"/>
     <PackageVersion Include="Grpc.AspNetCore.HealthChecks" Version="2.80.0"/>
@@ -49,12 +49,14 @@
     <PackageVersion Include="Shouldly" Version="4.2.1"/>
     <PackageVersion Include="Testcontainers" Version="3.8.0"/>
     <PackageVersion Include="Testcontainers.RabbitMq" Version="3.8.0"/>
+    <PackageVersion Include="Testcontainers.Redis" Version="3.8.0"/>
     <PackageVersion Include="WebMotions.Fake.Authentication.JwtBearer" Version="7.0.0"/>
     <PackageVersion Include="WireMock.Net.StandAlone" Version="1.6.3"/>
     <PackageVersion Include="xunit" Version="2.5.3"/>
     <PackageVersion Include="xunit.runner.visualstudio" Version="2.5.3"/>
     <PackageVersion Include="GitHubActionsTestLogger" Version="2.4.1"/>
     <PackageVersion Include="Marten" Version="9.37.0"/>
+    <PackageVersion Include="StackExchange.Redis" Version="2.7.27"/>
     <PackageVersion Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.19.6"/>
     <PackageVersion Include="Polly" Version="8.2.1"/>
     <PackageVersion Include="Grpc.AspNetCore" Version="2.57.0"/>

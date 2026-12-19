@@ -24,6 +24,7 @@ jobs:
         image:
           - postgres:16-alpine
           - rabbitmq:4-alpine
+          - redis:7-alpine
           - testcontainers/ryuk:0.6.0
           - moby/buildkit:buildx-stable-1
           - tonistiigi/binfmt:latest
