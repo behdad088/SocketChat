@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Testcontainers.PostgreSql;
+using Testcontainers.Redis;
 
 namespace Chat.API.IntegrationTests.Infrastructure;
 
@@ -18,15 +19,22 @@ public class ChatApiFixture : IAsyncLifetime
         .WithPassword("postgres")
         .Build();
 
+    private readonly RedisContainer _redis = new RedisBuilder()
+        .WithImage("redis:7-alpine")
+        .Build();
+
     public WebApplicationFactory<Chat.Api.Program> Factory { get; private set; } = null!;
 
     public string PostgresConnectionString => _postgres.GetConnectionString();
 
+    public string RedisConnectionString => _redis.GetConnectionString();
+
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        await Task.WhenAll(_postgres.StartAsync(), _redis.StartAsync());
 
         Environment.SetEnvironmentVariable("ConnectionStrings__ChatDB", PostgresConnectionString);
+        Environment.SetEnvironmentVariable("ConnectionStrings__Redis", RedisConnectionString);
         Environment.SetEnvironmentVariable("Authentication__Authority", TestTokens.Issuer);
         Environment.SetEnvironmentVariable("Authentication__Audience", TestTokens.Audience);
         Environment.SetEnvironmentVariable("Logger__elasticsearch", "http://localhost:9200");
@@ -52,6 +60,6 @@ public class ChatApiFixture : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await Factory.DisposeAsync();
-        await _postgres.DisposeAsync();
+        await Task.WhenAll(_postgres.DisposeAsync().AsTask(), _redis.DisposeAsync().AsTask());
     }
 }

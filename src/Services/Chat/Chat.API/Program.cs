@@ -1,5 +1,6 @@
 using Chat.Api.Authentication;
 using Chat.Api.Configurations;
+using Chat.Api.Redis;
 using Chat.Storage;
 using Serilog;
 using Shared.Configurations;
@@ -8,6 +9,7 @@ using Shared.HealthChecks;
 using Shared.Logger;
 using Shared.Middlewares;
 using Shared.OpenTelemetry;
+using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -17,11 +19,15 @@ builder.SetupLogging("Chat API", builder.Environment.EnvironmentName, loggerConf
 
 var chatDbConnectionString = builder.Configuration.GetConnectionString("ChatDB")
                              ?? throw new InvalidOperationException("Connection string 'ChatDB' is missing.");
+var redisConnectionString = builder.Configuration.GetConnectionString("Redis")
+                            ?? throw new InvalidOperationException("Connection string 'Redis' is missing.");
 
 builder.Services.AddChatStorage(chatDbConnectionString);
+builder.Services.AddChatRedis(redisConnectionString);
 builder.Services.AddChatAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddDefaultHealthChecks()
-    .AddNpgSql(chatDbConnectionString, name: "postgres", tags: ["ready", "liveness"]);
+    .AddNpgSql(chatDbConnectionString, name: "postgres", tags: ["ready", "liveness"])
+    .AddRedis(services => services.GetRequiredService<IConnectionMultiplexer>(), name: "redis", tags: ["ready", "liveness"]);
 builder.Services.AddFastEndpoints();
 var app = builder.Build();
 
