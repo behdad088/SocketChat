@@ -40,6 +40,60 @@ public static class DependencyInjectionExtensions
 
         services.AddSingleton<GetConversationQuery>();
         services.AddSingleton<GetConversation>(sp => sp.GetRequiredService<GetConversationQuery>().Execute);
+
+        services.AddSingleton<SetChannelPreferencesCommand>();
+        services.AddSingleton<SetChannelPreferences>(sp => sp.GetRequiredService<SetChannelPreferencesCommand>().Execute);
+        
+        services.AddSingleton<ListUserChannelsQuery>();
+        services.AddSingleton<ListUserChannels>(sp => sp.GetRequiredService<ListUserChannelsQuery>().Execute);
+
+        services.AddSingleton<MarkChannelReadCommand>();
+        services.AddSingleton<MarkChannelRead>(sp => sp.GetRequiredService<MarkChannelReadCommand>().Execute);
+
+        services.AddSingleton<PersistMessageCommand>();
+        services.AddSingleton<PersistMessage>(sp => sp.GetRequiredService<PersistMessageCommand>().Execute);
+
+        services.AddSingleton<GetMessageQuery>();
+        services.AddSingleton<GetMessage>(sp => sp.GetRequiredService<GetMessageQuery>().Execute);
+
+        services.AddSingleton<GetMessagesPageQuery>();
+        services.AddSingleton<GetMessagesPage>(sp => sp.GetRequiredService<GetMessagesPageQuery>().Execute);
+
+        services.AddSingleton<GetMessageChangesQuery>();
+        services.AddSingleton<GetMessageChanges>(sp => sp.GetRequiredService<GetMessageChangesQuery>().Execute);
+
+        services.AddSingleton<EditMessageCommand>();
+        services.AddSingleton<EditMessage>(sp => sp.GetRequiredService<EditMessageCommand>().Execute);
+
+        services.AddSingleton<DeleteMessageCommand>();
+        services.AddSingleton<DeleteMessage>(sp => sp.GetRequiredService<DeleteMessageCommand>().Execute);
+
+        services.AddSingleton<SetReactionCommand>();
+        services.AddSingleton<SetReaction>(sp => sp.GetRequiredService<SetReactionCommand>().Execute);
+
+        services.AddSingleton<RemoveReactionCommand>();
+        services.AddSingleton<RemoveReaction>(sp => sp.GetRequiredService<RemoveReactionCommand>().Execute);
+
+        services.AddSingleton<PersistMessageCommand>();
+        services.AddSingleton<PersistMessage>(sp => sp.GetRequiredService<PersistMessageCommand>().Execute);
+
+        services.AddSingleton<GetMessageQuery>();
+        services.AddSingleton<GetMessage>(sp => sp.GetRequiredService<GetMessageQuery>().Execute);
+
+        services.AddSingleton<GetMessagesPageQuery>();
+        services.AddSingleton<GetMessagesPage>(sp => sp.GetRequiredService<GetMessagesPageQuery>().Execute);
+
+        services.AddSingleton<GetMessageChangesQuery>();
+        services.AddSingleton<GetMessageChanges>(sp => sp.GetRequiredService<GetMessageChangesQuery>().Execute);
+
+        services.AddSingleton<PersistMessageCommand>();
+        services.AddSingleton<PersistMessage>(sp => sp.GetRequiredService<PersistMessageCommand>().Execute);
+
+        services.AddSingleton<EditMessageCommand>();
+        services.AddSingleton<EditMessage>(sp => sp.GetRequiredService<EditMessageCommand>().Execute);
+
+        services.AddSingleton<DeleteMessageCommand>();
+        services.AddSingleton<DeleteMessage>(sp => sp.GetRequiredService<DeleteMessageCommand>().Execute);
         
         return services;
     }
