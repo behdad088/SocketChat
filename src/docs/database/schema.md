@@ -57,6 +57,8 @@ Each user owns their own row, so per-user preferences (state, pin, read position
 
 `State` and `IsPinned` are only ever changed by the row's owner, so they are written with a patch and no version check: the last write wins, and a message persisted at the same moment (which bumps `Version`) does not make the change fail.
 
+A new message moves an archived channel back to `Active` for both participants, so it is never hidden in the archive; a muted channel stays muted.
+
 ## schema
 `mt_doc_userchanneldocument`
 
@@ -72,11 +74,11 @@ Each user owns their own row, so per-user preferences (state, pin, read position
 | LastReadMessageId   | string   | yes        | ULID of the last message this user has read. Unread messages are those with Id > LastReadMessageId. Null = nothing read. |
 | LastMessageId       | string   | yes        | ULID of the newest message reflected in LastMessageAt and LatestMessageBody (see NOTE below).                            |
 | LastMessageAt       | datetime | yes        | UTC timestamp of the latest message in the conversation, denormalized here for display in the chat list.                 |
-| LatestMessageBody   | string   | yes        | The latest message in the channel.                                                                                       |
+| LatestMessageBody   | string   | yes        | Preview of the latest message: its first 200 characters, never splitting an emoji. Empty when that message is deleted.   |
 | TotalUnreadMessages | int      | no         | The total unread messages since the last read (LastReadMessageId). default is set to 0                                   |
 | Version             | int      | no         | version number, used for optimistic concurrency; no change history is kept for channel documents                         |
 
-NOTE: Read state is tracked with `LastReadMessageId` rather than a per-message status. Marking a conversation as read is a single write to this row, and because message IDs are ULIDs (lexicographically sortable by time), the unread count is simply the number of messages with `Id > LastReadMessageId` sent by the other participant.
+NOTE: Read state is tracked with `LastReadMessageId` rather than a per-message status. Marking a conversation as read is a single write to this row, and because message IDs are ULIDs (lexicographically sortable by time), the unread count is simply the number of messages with `Id > LastReadMessageId` sent by the other participant. Deleted messages are not counted. `LastReadMessageId` only moves forward, and it may be the id of a message that is still pending (delivered but not persisted yet); persisting that message later must not count it as unread. The write is checked against `Version`, so a message persisted while the count is being taken makes the write fail, and the caller retries with a fresh count.
 
 NOTE: `LastMessageId` is the write high-water mark for the denormalized latest-message fields (`LastMessageAt`, `LatestMessageBody`) and is separate from `LastReadMessageId`, which tracks read state. Competing consumers can persist messages out of order, so a writer only overwrites those fields when its message's ULID is greater than the stored `LastMessageId`. A ULID comparison is exact; comparing `LastMessageAt` timestamps is not, because of clock skew and same-millisecond messages.
 
@@ -137,14 +139,18 @@ This table stores the messages sent in a conversation. The table will be updated
 
 NOTE: Messages are soft-deleted: `IsDeleted` is set to true and `Content` is cleared, so clients can render a "message deleted" placeholder and replies to the message stay resolvable.
 
+NOTE: Only the sender can edit or delete a message. Both first save the current content as a `mt_doc_messageversiondocument` snapshot `{message_id}:{version}`, then increment `Version` and set a new `RevisionId`, minted when the change is written so that it is saved within moments (the catch-up's safety window relies on that). Two writers that loaded the same version collide on that snapshot id, so the second one fails and retries. Deleting a message the recipient hasn't read lowers their `TotalUnreadMessages`.
+
 NOTE: Read/delivery state is not stored per message; it is derived from `LastReadMessageId` on the user channel document (see User Channel Document). This avoids rewriting every message document when a user opens a conversation.
 
-NOTE: Adding or removing a reaction does NOT increment `Version` or create a version snapshot; only content edits and deletion are versioned.
+NOTE: Adding or removing a reaction does NOT increment `Version` or create a version snapshot; only content edits and deletion are versioned. It does set a new `RevisionId`, so the reconnect catch-up finds it. Each user has at most one reaction per message; reacting again with another emoji replaces it.
+
+NOTE: Message documents use optimistic concurrency. Edits, deletes and reactions load the message and save the whole document, so a change saved in between makes the save fail and the caller retries; without it, two reactions at the same moment could silently drop one.
 
 **Access patterns**
 *  **Id**: {message id}. to get a single message.
 *  **ConversationId + Id cursor**: to page through the messages in a conversation, newest first (keyset pagination: `ConversationId = ? AND Id < {cursor} ORDER BY Id DESC LIMIT n`).
-*  **ConversationId + Id / RevisionId cursors**: the reconnect delta sync from the chat message ADR (`ConversationId = ? AND (Id > {id cursor} OR RevisionId > {revision cursor})`).
+*  **ConversationId + Id / RevisionId cursors**: the reconnect catch-up from the chat message ADR, batched across conversations in one round trip. Per conversation it returns new messages (`Id` above the id checkpoint) and changed older messages (`RevisionId` above the revision checkpoint, `Id` at or below the id checkpoint). Both checkpoints are first moved back 60 seconds by their ULID timestamp: ids and revision ids are minted before they are saved, and saves can finish out of order, so a change can be saved after a client's checkpoint has passed it. Clients merge by id, so the overlap is harmless. This only holds while every message is saved within 60 seconds of its id being minted: retries of a failed save have to fit in that window, or a client whose checkpoint has already passed the message can miss it. Clients advance their revision checkpoint only from catch-up results, because a page load can return a newer revision without the changes before it. Each set returns at most a limit of messages; if either has more, the conversation is incomplete and the client discards its cached messages for that conversation and reloads its newest page instead.
 
 **indexes**
 *  **Id**: primary key

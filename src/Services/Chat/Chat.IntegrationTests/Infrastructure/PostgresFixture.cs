@@ -8,8 +8,7 @@ namespace Chat.IntegrationTests.Infrastructure;
 public class PostgresFixture : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder()
-        // AWS's mirror of the Docker Official Image: Docker Hub rate-limits anonymous pulls from CI runners.
-        .WithImage("public.ecr.aws/docker/library/postgres:16-alpine")
+        .WithImage("postgres:16-alpine")
         .WithDatabase("chat_test")
         .WithUsername("postgres")
         .WithPassword("postgres")
@@ -64,6 +63,29 @@ public class PostgresFixture : IAsyncLifetime
             {
             }
         }
+    }
+
+    // Marten retries a save that Postgres aborts as a deadlock, so only the session's logger sees it fail.
+    public static async Task<IReadOnlyList<Exception>> SaveConcurrentlyAsync(params IDocumentSession[] sessions)
+    {
+        var loggers = new List<RecordingSessionLogger>();
+        foreach (var session in sessions)
+        {
+            var logger = new RecordingSessionLogger();
+            session.Logger = logger;
+            loggers.Add(logger);
+        }
+
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var saves = sessions.Select(session => Task.Run(async () =>
+        {
+            await start.Task;
+            await session.SaveChangesAsync();
+        })).ToList();
+        start.SetResult();
+        await Task.WhenAll(saves);
+
+        return loggers.SelectMany(logger => logger.Failures).ToList();
     }
 
     public Task<IReadOnlyList<string>> GetTableNamesAsync() =>

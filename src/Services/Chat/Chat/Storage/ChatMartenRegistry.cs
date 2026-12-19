@@ -19,6 +19,7 @@ public class ChatMartenRegistry : MartenRegistry
         For<ConversationDocument>();
 
         For<MessageDocument>()
+            .UseOptimisticConcurrency(true)
             .Index(
                 doc => new { doc.ConversationId, doc.Id },
                 index => index.Name = "mt_doc_messagedocument_idx_conversation_id_id")
