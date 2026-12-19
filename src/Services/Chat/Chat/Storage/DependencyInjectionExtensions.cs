@@ -67,6 +67,12 @@ public static class DependencyInjectionExtensions
 
         services.AddSingleton<DeleteMessageCommand>();
         services.AddSingleton<DeleteMessage>(sp => sp.GetRequiredService<DeleteMessageCommand>().Execute);
+
+        services.AddSingleton<SetReactionCommand>();
+        services.AddSingleton<SetReaction>(sp => sp.GetRequiredService<SetReactionCommand>().Execute);
+
+        services.AddSingleton<RemoveReactionCommand>();
+        services.AddSingleton<RemoveReaction>(sp => sp.GetRequiredService<RemoveReactionCommand>().Execute);
         
         return services;
     }

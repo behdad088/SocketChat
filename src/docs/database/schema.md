@@ -143,7 +143,9 @@ NOTE: Only the sender can edit or delete a message. Both first save the current 
 
 NOTE: Read/delivery state is not stored per message; it is derived from `LastReadMessageId` on the user channel document (see User Channel Document). This avoids rewriting every message document when a user opens a conversation.
 
-NOTE: Adding or removing a reaction does NOT increment `Version` or create a version snapshot; only content edits and deletion are versioned.
+NOTE: Adding or removing a reaction does NOT increment `Version` or create a version snapshot; only content edits and deletion are versioned. It does set a new `RevisionId`, so the reconnect catch-up finds it. Each user has at most one reaction per message; reacting again with another emoji replaces it.
+
+NOTE: Message documents use optimistic concurrency. Edits, deletes and reactions load the message and save the whole document, so a change saved in between makes the save fail and the caller retries; without it, two reactions at the same moment could silently drop one.
 
 **Access patterns**
 *  **Id**: {message id}. to get a single message.

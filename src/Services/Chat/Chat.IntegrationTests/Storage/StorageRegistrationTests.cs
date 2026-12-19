@@ -25,6 +25,8 @@ public class StorageRegistrationTests
     [InlineData(typeof(GetMessageChanges))]
     [InlineData(typeof(EditMessage))]
     [InlineData(typeof(DeleteMessage))]
+    [InlineData(typeof(SetReaction))]
+    [InlineData(typeof(RemoveReaction))]
     public void AddChatStorage_RegistersTheStorageOperation(Type operation)
     {
         using var provider = new ServiceCollection()
