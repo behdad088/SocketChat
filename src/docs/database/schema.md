@@ -57,6 +57,8 @@ Each user owns their own row, so per-user preferences (state, pin, read position
 
 `State` and `IsPinned` are only ever changed by the row's owner, so they are written with a patch and no version check: the last write wins, and a message persisted at the same moment (which bumps `Version`) does not make the change fail.
 
+A new message moves an archived channel back to `Active` for both participants, so it is never hidden in the archive; a muted channel stays muted.
+
 ## schema
 `mt_doc_userchanneldocument`
 
@@ -72,7 +74,7 @@ Each user owns their own row, so per-user preferences (state, pin, read position
 | LastReadMessageId   | string   | yes        | ULID of the last message this user has read. Unread messages are those with Id > LastReadMessageId. Null = nothing read. |
 | LastMessageId       | string   | yes        | ULID of the newest message reflected in LastMessageAt and LatestMessageBody (see NOTE below).                            |
 | LastMessageAt       | datetime | yes        | UTC timestamp of the latest message in the conversation, denormalized here for display in the chat list.                 |
-| LatestMessageBody   | string   | yes        | The latest message in the channel.                                                                                       |
+| LatestMessageBody   | string   | yes        | Preview of the latest message: its first 200 characters, never splitting an emoji.                                       |
 | TotalUnreadMessages | int      | no         | The total unread messages since the last read (LastReadMessageId). default is set to 0                                   |
 | Version             | int      | no         | version number, used for optimistic concurrency; no change history is kept for channel documents                         |
 

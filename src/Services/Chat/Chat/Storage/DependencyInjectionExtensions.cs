@@ -49,6 +49,9 @@ public static class DependencyInjectionExtensions
 
         services.AddSingleton<MarkChannelReadCommand>();
         services.AddSingleton<MarkChannelRead>(sp => sp.GetRequiredService<MarkChannelReadCommand>().Execute);
+
+        services.AddSingleton<PersistMessageCommand>();
+        services.AddSingleton<PersistMessage>(sp => sp.GetRequiredService<PersistMessageCommand>().Execute);
         
         return services;
     }
