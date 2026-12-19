@@ -1,15 +1,25 @@
+using Chat.Api.Authentication;
+using Chat.Api.Configurations;
 using Chat.Storage;
 using Serilog;
+using Shared.Configurations;
 using Shared.Exceptions.Handler;
 using Shared.HealthChecks;
+using Shared.Logger;
 using Shared.Middlewares;
+using Shared.OpenTelemetry;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.TrySetConfiguration<LoggerConfigurations>(builder.Configuration, out var loggerConfigurations);
+builder.Services.AddOpenTelemetryOtl("chat.api");
+builder.SetupLogging("Chat API", builder.Environment.EnvironmentName, loggerConfigurations.ElasticSearch);
 
 var chatDbConnectionString = builder.Configuration.GetConnectionString("ChatDB")
                              ?? throw new InvalidOperationException("Connection string 'ChatDB' is missing.");
 
 builder.Services.AddChatStorage(chatDbConnectionString);
+builder.Services.AddChatAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddDefaultHealthChecks()
     .AddNpgSql(chatDbConnectionString, name: "postgres", tags: ["ready", "liveness"]);
 builder.Services.AddFastEndpoints();
@@ -23,6 +33,8 @@ app.UseTraceIdentifierHeader();
 app.MapDefaultHealthChecks();
 app.UseHttpsRedirection();
 app.UseProblemDetailsResponseExceptionHandler();
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.UseFastEndpoints(c =>
 {
