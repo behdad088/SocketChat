@@ -8,6 +8,8 @@ public sealed class RecordingSessionLogger : IMartenSessionLogger
 {
     public List<NpgsqlCommand> Commands { get; } = [];
 
+    public List<Exception> Failures { get; } = [];
+
     public void OnBeforeExecute(NpgsqlCommand command) => Commands.Add(command);
 
     public void OnBeforeExecute(NpgsqlBatch batch)
@@ -29,17 +31,11 @@ public sealed class RecordingSessionLogger : IMartenSessionLogger
     {
     }
 
-    public void LogFailure(NpgsqlCommand command, Exception ex)
-    {
-    }
+    public void LogFailure(NpgsqlCommand command, Exception ex) => Failures.Add(ex);
 
-    public void LogFailure(NpgsqlBatch batch, Exception ex)
-    {
-    }
+    public void LogFailure(NpgsqlBatch batch, Exception ex) => Failures.Add(ex);
 
-    public void LogFailure(Exception ex, string message)
-    {
-    }
+    public void LogFailure(Exception ex, string message) => Failures.Add(ex);
 
     public void RecordSavedChanges(IDocumentSession session, IChangeSet commit)
     {

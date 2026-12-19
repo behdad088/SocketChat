@@ -74,7 +74,7 @@ A new message moves an archived channel back to `Active` for both participants, 
 | LastReadMessageId   | string   | yes        | ULID of the last message this user has read. Unread messages are those with Id > LastReadMessageId. Null = nothing read. |
 | LastMessageId       | string   | yes        | ULID of the newest message reflected in LastMessageAt and LatestMessageBody (see NOTE below).                            |
 | LastMessageAt       | datetime | yes        | UTC timestamp of the latest message in the conversation, denormalized here for display in the chat list.                 |
-| LatestMessageBody   | string   | yes        | Preview of the latest message: its first 200 characters, never splitting an emoji.                                       |
+| LatestMessageBody   | string   | yes        | Preview of the latest message: its first 200 characters, never splitting an emoji. Empty when that message is deleted.   |
 | TotalUnreadMessages | int      | no         | The total unread messages since the last read (LastReadMessageId). default is set to 0                                   |
 | Version             | int      | no         | version number, used for optimistic concurrency; no change history is kept for channel documents                         |
 
@@ -138,6 +138,8 @@ This table stores the messages sent in a conversation. The table will be updated
 | Version        | int                                     | no                     | version number, incremented on every content edit                                 |
 
 NOTE: Messages are soft-deleted: `IsDeleted` is set to true and `Content` is cleared, so clients can render a "message deleted" placeholder and replies to the message stay resolvable.
+
+NOTE: Only the sender can edit or delete a message. Both first save the current content as a `mt_doc_messageversiondocument` snapshot `{message_id}:{version}`, then increment `Version` and set a new `RevisionId`, minted when the change is written so that it is saved within moments (the catch-up's safety window relies on that). Two writers that loaded the same version collide on that snapshot id, so the second one fails and retries. Deleting a message the recipient hasn't read lowers their `TotalUnreadMessages`.
 
 NOTE: Read/delivery state is not stored per message; it is derived from `LastReadMessageId` on the user channel document (see User Channel Document). This avoids rewriting every message document when a user opens a conversation.
 

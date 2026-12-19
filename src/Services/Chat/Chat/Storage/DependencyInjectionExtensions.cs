@@ -64,6 +64,12 @@ public static class DependencyInjectionExtensions
 
         services.AddSingleton<PersistMessageCommand>();
         services.AddSingleton<PersistMessage>(sp => sp.GetRequiredService<PersistMessageCommand>().Execute);
+
+        services.AddSingleton<EditMessageCommand>();
+        services.AddSingleton<EditMessage>(sp => sp.GetRequiredService<EditMessageCommand>().Execute);
+
+        services.AddSingleton<DeleteMessageCommand>();
+        services.AddSingleton<DeleteMessage>(sp => sp.GetRequiredService<DeleteMessageCommand>().Execute);
         
         return services;
     }
