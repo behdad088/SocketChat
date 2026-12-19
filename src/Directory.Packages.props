@@ -11,7 +11,8 @@
     <PackageVersion Include="Grpc.Net.Client" Version="2.65.0"/>
     <PackageVersion Include="Grpc.Core" Version="2.46.6"/>
     <PackageVersion Include="MailKit" Version="4.16.0"/>
-    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.1"/>
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16"/>
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16"/>
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="8.0.4"/>
     <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="8.0.7"/>
     <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="7.4.0"/>

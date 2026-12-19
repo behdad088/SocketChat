@@ -1,4 +1,10 @@
+using System.Net.Http.Headers;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Testcontainers.PostgreSql;
 
 namespace Chat.API.IntegrationTests.Infrastructure;
@@ -21,7 +27,26 @@ public class ChatApiFixture : IAsyncLifetime
         await _postgres.StartAsync();
 
         Environment.SetEnvironmentVariable("ConnectionStrings__ChatDB", PostgresConnectionString);
-        Factory = new WebApplicationFactory<Chat.Api.Program>();
+        Environment.SetEnvironmentVariable("Authentication__Authority", TestTokens.Issuer);
+        Environment.SetEnvironmentVariable("Authentication__Audience", TestTokens.Audience);
+        Environment.SetEnvironmentVariable("Logger__elasticsearch", "http://localhost:9200");
+        Factory = new WebApplicationFactory<Chat.Api.Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+                {
+                    var configuration = new OpenIdConnectConfiguration { Issuer = TestTokens.Issuer };
+                    configuration.SigningKeys.Add(TestTokens.SigningKey);
+                    options.ConfigurationManager =
+                        new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration);
+                })));
+    }
+
+    public HttpClient CreateClient(string? token = null)
+    {
+        var client = Factory.CreateClient();
+        if (token is not null)
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
     }
 
     public async Task DisposeAsync()
