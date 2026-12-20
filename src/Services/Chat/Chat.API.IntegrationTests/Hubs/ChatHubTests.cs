@@ -51,8 +51,8 @@ public class ChatHubTests(ChatApiFixture fixture)
         await using var bystanderConnection = await fixture.ConnectAsync(fixture.Factory, TestTokens.Create(bystander));
         var recipientReceived = Receive(recipientConnection);
         var bystanderReceived = Receive(bystanderConnection);
-        await WaitForUserSubscribersAsync(recipient, hosts: 1);
-        await WaitForUserSubscribersAsync(bystander, hosts: 1);
+        await fixture.WaitForUserSubscribersAsync(recipient, hosts: 1);
+        await fixture.WaitForUserSubscribersAsync(bystander, hosts: 1);
 
         await hostB.Services.GetRequiredService<IHubContext<ChatHub>>().Clients.User(recipient).SendAsync("Test", "test");
 
@@ -70,7 +70,7 @@ public class ChatHubTests(ChatApiFixture fixture)
         await using var connectionOnB = await fixture.ConnectAsync(hostB, TestTokens.Create(userId));
         var receivedOnA = Receive(connectionOnA);
         var receivedOnB = Receive(connectionOnB);
-        await WaitForUserSubscribersAsync(userId, hosts: 2);
+        await fixture.WaitForUserSubscribersAsync(userId, hosts: 2);
 
         await fixture.Factory.Services.GetRequiredService<IHubContext<ChatHub>>().Clients.User(userId)
             .SendAsync("Test", "test");
@@ -84,10 +84,10 @@ public class ChatHubTests(ChatApiFixture fixture)
     {
         var userId = NewUserId();
         await using var connection = await fixture.ConnectAsync(fixture.Factory, TestTokens.Create(userId));
-        await WaitForUserSubscribersAsync(userId, hosts: 1);
+        await fixture.WaitForUserSubscribersAsync(userId, hosts: 1);
         await using var redis = await ConnectionMultiplexer.ConnectAsync(fixture.RedisConnectionString);
 
-        var channels = ((RedisResult[])Server(redis).Execute("PUBSUB", "CHANNELS", "*")!)
+        var channels = ((RedisResult[])redis.GetServer(redis.GetEndPoints()[0]).Execute("PUBSUB", "CHANNELS", "*")!)
             .Select(channel => (string)channel!)
             .Where(channel => channel.Contains(nameof(ChatHub)))
             .ToList();
@@ -103,30 +103,5 @@ public class ChatHubTests(ChatApiFixture fixture)
         var received = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.On<string>("Test", message => received.TrySetResult(message));
         return received.Task;
-    }
-
-    private static IServer Server(IConnectionMultiplexer redis) => redis.GetServer(redis.GetEndPoints()[0]);
-
-    // The handshake completes before SignalR subscribes the user's channel, so a message sent as
-    // soon as StartAsync returns can be published to no subscriber. Each host subscribes once per user.
-    private async Task WaitForUserSubscribersAsync(string userId, int hosts)
-    {
-        await using var redis = await ConnectionMultiplexer.ConnectAsync(fixture.RedisConnectionString);
-        var server = Server(redis);
-        var deadline = DateTime.UtcNow + ReceiveTimeout;
-        while (true)
-        {
-            var channels = (RedisResult[])server.Execute("PUBSUB", "CHANNELS", $"*:user:{userId}")!;
-            if (channels.Length == 1)
-            {
-                var subscribers = (RedisResult[])server.Execute("PUBSUB", "NUMSUB", (string)channels[0]!)!;
-                if ((long)subscribers[1] >= hosts)
-                    return;
-            }
-
-            if (DateTime.UtcNow > deadline)
-                throw new TimeoutException($"{hosts} host(s) did not subscribe the channel of {userId}.");
-            await Task.Delay(50);
-        }
     }
 }

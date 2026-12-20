@@ -1,3 +1,6 @@
 namespace Chat.Api.Hubs;
 
-public interface IChatClient;
+public interface IChatClient
+{
+    Task MessageProcessed(MessageProcessedNotification notification);
+}

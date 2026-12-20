@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Chat.EventProcessor.Messaging.Identity;
+using Chat.Messaging;
 using FluentValidation;
 using Marten;
 using MassTransit;
