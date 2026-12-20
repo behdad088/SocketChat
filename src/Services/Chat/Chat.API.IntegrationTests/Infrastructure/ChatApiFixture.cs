@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Text.Json;
 using Chat.Api.Hubs;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Connections;
@@ -58,9 +59,7 @@ public class ChatApiFixture : IAsyncLifetime
         Environment.SetEnvironmentVariable("RabbitMQ__Username", "rabbitmq");
         Environment.SetEnvironmentVariable("RabbitMQ__Password", "rabbitmq");
         Factory = CreateHost();
-
-        // Starts the host, which binds the queue before any test publishes.
-        _ = Factory.Services;
+        await WaitForHealthyBusAsync();
 
         Broker = await ChatEventBroker.CreateAsync(_rabbitMq.GetConnectionString());
     }
@@ -118,6 +117,27 @@ public class ChatApiFixture : IAsyncLifetime
             if (DateTime.UtcNow > deadline)
                 throw new TimeoutException($"{hosts} host(s) did not subscribe the channel of {userId}.");
             await Task.Delay(50);
+        }
+    }
+
+    // The host serves requests before the bus connects. A fanout exchange drops events that reach it before
+    // the queue is bound, and the bus reports Healthy only once its receive endpoint is ready.
+    private async Task WaitForHealthyBusAsync()
+    {
+        using var client = Factory.CreateClient();
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            using var response = await client.GetAsync("/hc");
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var status = body.RootElement.GetProperty("entries").GetProperty("masstransit-bus")
+                .GetProperty("status").GetString();
+            if (status == "Healthy")
+                return;
+
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException($"The bus did not report Healthy; last status {status}.");
+            await Task.Delay(100);
         }
     }
 

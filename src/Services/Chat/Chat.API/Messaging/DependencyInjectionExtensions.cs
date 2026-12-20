@@ -22,10 +22,6 @@ public static class DependencyInjectionExtensions
         // FastEndpoints only resolves validators that match an endpoint's request.
         services.AddSingleton<IValidator<MessageProcessedEvent>, MessageProcessedEventValidator>();
 
-        // Host start waits until the queue is bound; a fanout exchange drops events that reach it before a
-        // queue is bound.
-        services.AddOptions<MassTransitHostOptions>().Configure(options => options.WaitUntilStarted = true);
-
         services.AddMassTransit(x =>
         {
             x.AddConsumer<MessageProcessedConsumer>();
