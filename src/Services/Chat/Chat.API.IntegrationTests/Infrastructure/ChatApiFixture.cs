@@ -8,13 +8,17 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using StackExchange.Redis;
 using Testcontainers.PostgreSql;
+using Testcontainers.RabbitMq;
 using Testcontainers.Redis;
 
 namespace Chat.API.IntegrationTests.Infrastructure;
 
 public class ChatApiFixture : IAsyncLifetime
 {
+    private const ushort RabbitMqPort = 5672;
+
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder()
         .WithImage("postgres:16-alpine")
         .WithDatabase("chat_api_test")
@@ -26,22 +30,39 @@ public class ChatApiFixture : IAsyncLifetime
         .WithImage("redis:7-alpine")
         .Build();
 
+    private readonly RabbitMqContainer _rabbitMq = new RabbitMqBuilder()
+        .WithImage("rabbitmq:4-alpine")
+        .WithUsername("rabbitmq")
+        .WithPassword("rabbitmq")
+        .Build();
+
     public WebApplicationFactory<Chat.Api.Program> Factory { get; private set; } = null!;
 
     public string PostgresConnectionString => _postgres.GetConnectionString();
 
     public string RedisConnectionString => _redis.GetConnectionString();
 
+    public ChatEventBroker Broker { get; private set; } = null!;
+
     public async Task InitializeAsync()
     {
-        await Task.WhenAll(_postgres.StartAsync(), _redis.StartAsync());
+        await Task.WhenAll(_postgres.StartAsync(), _redis.StartAsync(), _rabbitMq.StartAsync());
 
         Environment.SetEnvironmentVariable("ConnectionStrings__ChatDB", PostgresConnectionString);
         Environment.SetEnvironmentVariable("ConnectionStrings__Redis", RedisConnectionString);
         Environment.SetEnvironmentVariable("Authentication__Authority", TestTokens.Issuer);
         Environment.SetEnvironmentVariable("Authentication__Audience", TestTokens.Audience);
         Environment.SetEnvironmentVariable("Logger__elasticsearch", "http://localhost:9200");
+        Environment.SetEnvironmentVariable(
+            "RabbitMQ__Uri", $"rabbitmq://{_rabbitMq.Hostname}:{_rabbitMq.GetMappedPublicPort(RabbitMqPort)}");
+        Environment.SetEnvironmentVariable("RabbitMQ__Username", "rabbitmq");
+        Environment.SetEnvironmentVariable("RabbitMQ__Password", "rabbitmq");
         Factory = CreateHost();
+
+        // Starts the host, which binds the queue before any test publishes.
+        _ = Factory.Services;
+
+        Broker = await ChatEventBroker.CreateAsync(_rabbitMq.GetConnectionString());
     }
 
     public WebApplicationFactory<Chat.Api.Program> CreateHost() =>
@@ -77,6 +98,29 @@ public class ChatApiFixture : IAsyncLifetime
         }
     }
 
+    // The handshake completes before SignalR subscribes the user's channel, so a message sent as
+    // soon as StartAsync returns can be published to no subscriber. Each host subscribes once per user.
+    public async Task WaitForUserSubscribersAsync(string userId, int hosts)
+    {
+        await using var redis = await ConnectionMultiplexer.ConnectAsync(RedisConnectionString);
+        var server = redis.GetServer(redis.GetEndPoints()[0]);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (true)
+        {
+            var channels = (RedisResult[])server.Execute("PUBSUB", "CHANNELS", $"*:user:{userId}")!;
+            if (channels.Length == 1)
+            {
+                var subscribers = (RedisResult[])server.Execute("PUBSUB", "NUMSUB", (string)channels[0]!)!;
+                if ((long)subscribers[1] >= hosts)
+                    return;
+            }
+
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException($"{hosts} host(s) did not subscribe the channel of {userId}.");
+            await Task.Delay(50);
+        }
+    }
+
     public HttpClient CreateClient(string? token = null)
     {
         var client = Factory.CreateClient();
@@ -87,7 +131,9 @@ public class ChatApiFixture : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        await Broker.DisposeAsync();
         await Factory.DisposeAsync();
-        await Task.WhenAll(_postgres.DisposeAsync().AsTask(), _redis.DisposeAsync().AsTask());
+        await Task.WhenAll(
+            _postgres.DisposeAsync().AsTask(), _redis.DisposeAsync().AsTask(), _rabbitMq.DisposeAsync().AsTask());
     }
 }

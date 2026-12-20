@@ -18,6 +18,7 @@
         <PackageReference Include="AutoFixture.Xunit2"/>
         <PackageReference Include="Testcontainers" />
         <PackageReference Include="Testcontainers.PostgreSql" />
+        <PackageReference Include="Testcontainers.RabbitMq" />
         <PackageReference Include="Testcontainers.Redis" />
         <PackageReference Include="GitHubActionsTestLogger" />
     </ItemGroup>

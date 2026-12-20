@@ -42,6 +42,17 @@ public class StartupTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task Startup_ReportsTheRabbitMqBusHealthy()
+    {
+        using var client = fixture.Factory.CreateClient();
+
+        var response = await client.GetAsync("/hc");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await HealthStatusAsync(response, "masstransit-bus")).ShouldBe("Healthy");
+    }
+
+    [Fact]
     public async Task Startup_WithRedisUnreachable_StartsAndReportsRedisUnhealthy()
     {
         // Port 1 has no listener, so every connection attempt is refused.
