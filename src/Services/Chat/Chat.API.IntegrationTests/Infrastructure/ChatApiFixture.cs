@@ -1,6 +1,9 @@
 using System.Net.Http.Headers;
+using Chat.Api.Hubs;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Protocols;
@@ -38,7 +41,11 @@ public class ChatApiFixture : IAsyncLifetime
         Environment.SetEnvironmentVariable("Authentication__Authority", TestTokens.Issuer);
         Environment.SetEnvironmentVariable("Authentication__Audience", TestTokens.Audience);
         Environment.SetEnvironmentVariable("Logger__elasticsearch", "http://localhost:9200");
-        Factory = new WebApplicationFactory<Chat.Api.Program>().WithWebHostBuilder(builder =>
+        Factory = CreateHost();
+    }
+
+    public WebApplicationFactory<Chat.Api.Program> CreateHost() =>
+        new WebApplicationFactory<Chat.Api.Program>().WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
                 {
@@ -47,6 +54,27 @@ public class ChatApiFixture : IAsyncLifetime
                     options.ConfigurationManager =
                         new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration);
                 })));
+
+    public async Task<HubConnection> ConnectAsync(WebApplicationFactory<Chat.Api.Program> host, string? token)
+    {
+        var url = token is null ? $"http://localhost{ChatHub.Path}" : $"http://localhost{ChatHub.Path}?access_token={token}";
+        var connection = new HubConnectionBuilder()
+            .WithUrl(url, options =>
+            {
+                options.Transports = HttpTransportType.LongPolling;
+                options.HttpMessageHandlerFactory = _ => host.Server.CreateHandler();
+            })
+            .Build();
+        try
+        {
+            await connection.StartAsync();
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
     }
 
     public HttpClient CreateClient(string? token = null)
