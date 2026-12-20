@@ -23,6 +23,19 @@ public static class DependencyInjectionExtensions
                 if (authentication.MetadataAddress is not null)
                     options.MetadataAddress = authentication.MetadataAddress;
 
+                options.Events = new JwtBearerEvents
+                {
+                    // Browsers can't set headers on WebSocket or EventSource requests, so the SignalR
+                    // client sends the token as access_token.
+                    OnMessageReceived = context =>
+                    {
+                        if (context.Request.Path.StartsWithSegments("/hubs") &&
+                            context.Request.Query.TryGetValue("access_token", out var token))
+                            context.Token = token;
+                        return Task.CompletedTask;
+                    }
+                };
+
                 // Identity's certificate in docker compose is self-signed.
                 if (environment.IsDevelopment())
                     options.BackchannelHttpHandler = new HttpClientHandler
