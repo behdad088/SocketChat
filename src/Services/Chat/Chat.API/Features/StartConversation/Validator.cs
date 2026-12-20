@@ -1,6 +1,6 @@
 using Shared;
 
-namespace Chat.Api.Features.GetConversation;
+namespace Chat.Api.Features.StartConversation;
 
 public class Validator : Validator<Request>
 {

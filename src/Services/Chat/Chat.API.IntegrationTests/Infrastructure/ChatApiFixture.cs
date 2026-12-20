@@ -45,6 +45,8 @@ public class ChatApiFixture : IAsyncLifetime
 
     public ChatEventBroker Broker { get; private set; } = null!;
 
+    public ChatSeed Seed { get; private set; } = null!;
+
     public async Task InitializeAsync()
     {
         await Task.WhenAll(_postgres.StartAsync(), _redis.StartAsync(), _rabbitMq.StartAsync());
@@ -60,6 +62,7 @@ public class ChatApiFixture : IAsyncLifetime
         Environment.SetEnvironmentVariable("RabbitMQ__Password", "rabbitmq");
         Factory = CreateHost();
         await WaitForHealthyBusAsync();
+        Seed = new ChatSeed(Factory.Services);
 
         Broker = await ChatEventBroker.CreateAsync(_rabbitMq.GetConnectionString());
     }

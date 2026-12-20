@@ -1,0 +1,52 @@
+using Chat.Storage.Commands;
+using Marten;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Chat.API.IntegrationTests.Infrastructure;
+
+public sealed class ChatSeed(IServiceProvider services)
+{
+    private IDocumentStore Store => services.GetRequiredService<IDocumentStore>();
+
+    public async Task<string> ProfileAsync(string? firstname = null, string? lastname = null)
+    {
+        var userId = Guid.NewGuid().ToString();
+        await WriteAsync(session => services.GetRequiredService<UpsertProfile>()(
+            session,
+            new UpsertProfileParameters(userId, "test", "test@test.com", firstname, lastname, null, 1),
+            CancellationToken.None));
+        return userId;
+    }
+
+    public Task DeleteProfileAsync(string userId) =>
+        WriteAsync(session => services.GetRequiredService<DeleteUserData>()(
+            session, new DeleteUserDataParameters(userId, 2, DateTimeOffset.UtcNow), CancellationToken.None));
+
+    public async Task<string> ConversationAsync(string userId, string peerUserId)
+    {
+        var result = await WriteAsync(session => services.GetRequiredService<StartConversation>()(
+            session, new StartConversationParameters(userId, peerUserId, DateTimeOffset.UtcNow), CancellationToken.None));
+        return result.ConversationId;
+    }
+
+    public async Task<string> MessageAsync(
+        string conversationId, string senderId, string content = "test", DateTimeOffset? createdAt = null)
+    {
+        var at = createdAt ?? DateTimeOffset.UtcNow;
+        var messageId = Ulid.NewUlid(at).ToString();
+        var result = await WriteAsync(session => services.GetRequiredService<PersistMessage>()(
+            session,
+            new PersistMessageParameters(messageId, conversationId, senderId, content, null, at),
+            CancellationToken.None));
+        result.ShouldBeOfType<PersistMessageResult.Persisted>();
+        return messageId;
+    }
+
+    private async Task<T> WriteAsync<T>(Func<IDocumentSession, Task<T>> write)
+    {
+        await using var session = Store.LightweightSession();
+        var result = await write(session);
+        await session.SaveChangesAsync();
+        return result;
+    }
+}
