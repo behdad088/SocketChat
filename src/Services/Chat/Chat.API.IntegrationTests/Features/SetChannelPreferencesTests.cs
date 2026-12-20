@@ -81,6 +81,14 @@ public class SetChannelPreferencesTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task Patch_WithAWronglyTypedField_Returns400()
+    {
+        var (caller, peer, _) = await ChatAsync();
+
+        (await PatchAsync(caller, peer, new { is_pinned = "yes" })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Patch_WithAPeerThatIsNotAGuid_Returns400()
     {
         var (caller, _, _) = await ChatAsync();

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Authentication;
@@ -88,6 +89,26 @@ public class StartConversationTests(ChatApiFixture fixture)
         var caller = await fixture.Seed.ProfileAsync();
 
         (await StartAsync(caller, "test")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Start_WithAnEmptyBody_Returns400()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        using var client = fixture.CreateClient(TestTokens.Create(caller));
+
+        (await client.PostAsync(Path, new StringContent(string.Empty, Encoding.UTF8, "application/json")))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Start_WithMalformedJson_Returns400()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        using var client = fixture.CreateClient(TestTokens.Create(caller));
+
+        (await client.PostAsync(Path, new StringContent("{\"recipient_id\":", Encoding.UTF8, "application/json")))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     [Fact]
