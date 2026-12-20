@@ -84,6 +84,25 @@ public class MarkChannelReadTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task Read_WithTheLargestUlid_Returns400()
+    {
+        var chat = await ChatAsync();
+
+        (await ReadAsync(chat.Caller, chat.Peer, "7ZZZZZZZZZZZZZZZZZZZZZZZZZ"))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Read_WithAWronglyTypedMessageId_Returns400()
+    {
+        var chat = await ChatAsync();
+        using var client = fixture.CreateClient(TestTokens.Create(chat.Caller));
+
+        (await client.PostAsJsonAsync($"/v1/chat/channels/{chat.Peer}/read", new { message_id = 42 }))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Read_WithALowercaseUlid_Returns400()
     {
         var chat = await ChatAsync();
