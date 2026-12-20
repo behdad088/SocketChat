@@ -1,9 +1,9 @@
 using System.Text.Json.Serialization;
 
-namespace Chat.Api.Features.GetConversation;
+namespace Chat.Api.Features.StartConversation;
 
 public record Request(
-    [property: BindFrom("RecipientId")]
+    [property: JsonPropertyName("recipient_id")]
     string RecipientId);
 
 public record Response(
