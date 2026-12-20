@@ -69,6 +69,24 @@ public class StartupTests(ChatApiFixture fixture)
         host.Services.GetRequiredService<IConnectionMultiplexer>().IsConnected.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task Startup_WithRabbitMqUnreachable_StartsAndReportsTheBusNotHealthy()
+    {
+        await using var host = fixture.Factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("RabbitMQ:Uri", "rabbitmq://localhost:1"));
+
+        // A host that waits for the broker never finishes starting, so the request is bounded.
+        var response = await Task.Run(async () =>
+        {
+            using var client = host.CreateClient();
+            return await client.GetAsync("/hc");
+        }).WaitAsync(TimeSpan.FromSeconds(20));
+
+        (await HealthStatusAsync(response, "masstransit-bus")).ShouldNotBe("Healthy");
+        (await HealthStatusAsync(response, "postgres")).ShouldBe("Healthy");
+        (await HealthStatusAsync(response, "redis")).ShouldBe("Healthy");
+    }
+
     private static async Task<string?> HealthStatusAsync(HttpResponseMessage response, string entry)
     {
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
