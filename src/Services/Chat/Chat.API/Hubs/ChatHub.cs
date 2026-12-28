@@ -11,6 +11,8 @@ public sealed partial class ChatHub(
     IPendingMessageCache pendingCache,
     IChatEventPublisher publisher,
     TimeProvider timeProvider,
+    Chat.Storage.Commands.EditMessage editMessage,
+    Chat.Storage.Commands.DeleteMessage deleteMessage,
     ILogger<ChatHub> logger) : Hub<IChatClient>
 {
     public const string Path = "/hubs/chat";

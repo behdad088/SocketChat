@@ -7,4 +7,6 @@ public interface IChatClient
     Task ChannelUpdated(ChannelUpdatedNotification notification);
 
     Task MessageReceived(ChatMessageNotification notification);
+
+    Task MessageUpdated(ChatMessageNotification notification);
 }
