@@ -95,6 +95,12 @@ public static class ExceptionHandlerMiddleware
                     }
                     : []
             },
+            System.Text.Json.JsonException => new ProblemDetails
+            {
+                Detail = "The request body is not valid JSON for this endpoint.",
+                Title = error.GetType().Name,
+                Status = StatusCodes.Status400BadRequest
+            },
             InvalidEtagException err => new ProblemDetails
             {
                 Detail = err.Message,
