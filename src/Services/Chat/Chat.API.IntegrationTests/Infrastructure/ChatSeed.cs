@@ -1,4 +1,5 @@
 using Chat.Storage.Commands;
+using Chat.Storage.Documents;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -40,6 +41,13 @@ public sealed class ChatSeed(IServiceProvider services)
             CancellationToken.None));
         result.ShouldBeOfType<PersistMessageResult.Persisted>();
         return messageId;
+    }
+
+    public async Task SetPreferencesAsync(string userId, string peerUserId, ChannelState? state, bool? isPinned)
+    {
+        var result = await WriteAsync(session => services.GetRequiredService<SetChannelPreferences>()(
+            session, new SetChannelPreferencesParameters(userId, peerUserId, state, isPinned), CancellationToken.None));
+        result.ShouldBeOfType<SetChannelPreferencesResult.Applied>();
     }
 
     private async Task<T> WriteAsync<T>(Func<IDocumentSession, Task<T>> write)
