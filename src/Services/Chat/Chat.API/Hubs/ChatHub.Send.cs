@@ -36,14 +36,29 @@ public sealed partial class ChatHub
         try
         {
             message = await pendingCache.ReserveCorrelationAsync(senderId, request.CorrelationId, candidate);
-            if (message.ConversationId != request.ConversationId)
-                throw HubErrors.Of(HubErrors.Invalid);
+        }
+        catch (PendingCacheUnavailableException exception)
+        {
+            logger.LogWarning(exception, "Could not reserve correlation id for {ConversationId}", request.ConversationId);
+            throw HubErrors.Of(HubErrors.Unavailable);
+        }
+
+        if (message.ConversationId != request.ConversationId)
+            throw HubErrors.Of(HubErrors.Invalid);
+
+        // A resend of a message that is already saved must not push its original text again: it may have been
+        // edited or deleted since.
+        if (message.MessageId != candidate.MessageId &&
+            await session.LoadAsync<MessageDocument>(message.MessageId, ct) is not null)
+            return new SendMessageResult(message.MessageId, message.CreatedAt);
+
+        try
+        {
             await pendingCache.AddAsync(message);
         }
         catch (PendingCacheUnavailableException exception)
         {
-            logger.LogWarning(exception, "Could not reserve or add pending message for {ConversationId}",
-                request.ConversationId);
+            logger.LogWarning(exception, "Could not add pending message {MessageId}", message.MessageId);
             throw HubErrors.Of(HubErrors.Unavailable);
         }
 

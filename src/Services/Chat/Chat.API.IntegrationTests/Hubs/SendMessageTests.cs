@@ -3,6 +3,8 @@ using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Authentication;
 using Chat.Api.Hubs;
 using Chat.Api.Redis;
+using Chat.Storage.Commands;
+using Marten;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
@@ -196,6 +198,36 @@ public class SendMessageTests(ChatApiFixture fixture)
             .ShouldBe(reservedId);
         await Task.Delay(SilenceWindow);
         (await fixture.Broker.CountMessagesAsync(queue)).ShouldBe(0u);
+    }
+
+    [Fact]
+    public async Task Send_AResendAfterTheMessageWasSavedAndDeleted_PublishesAndPushesNothing()
+    {
+        await using var chat = await ChatAsync();
+        var request = Request(chat.ConversationId, content: "test");
+        var first = await SendAsync(chat.SenderConnection, request);
+        await using (var session = fixture.Factory.Services.GetRequiredService<IDocumentStore>().LightweightSession())
+        {
+            await fixture.Factory.Services.GetRequiredService<PersistMessage>()(session,
+                new PersistMessageParameters(first.MessageId, chat.ConversationId, chat.Sender, "test", null,
+                    first.CreatedAt),
+                CancellationToken.None);
+            await session.SaveChangesAsync();
+        }
+
+        await Cache.RemoveAsync(chat.ConversationId, first.MessageId);
+        await fixture.Seed.DeleteMessageAsync(first.MessageId, chat.Sender);
+        await using var recipientLater = await ConnectAsync(chat.Recipient);
+        var recipientReceived = Receive(recipientLater);
+        var queue = await fixture.Broker.BindQueueAsync(CreatedExchange);
+
+        var resent = await SendAsync(chat.SenderConnection, request);
+
+        resent.ShouldBe(first);
+        await Task.Delay(SilenceWindow);
+        recipientReceived.IsCompleted.ShouldBeFalse();
+        (await fixture.Broker.CountMessagesAsync(queue)).ShouldBe(0u);
+        (await Cache.IsPendingAsync(chat.ConversationId, first.MessageId)).ShouldBeFalse();
     }
 
     [Fact]
