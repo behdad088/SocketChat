@@ -15,6 +15,7 @@ public static class DependencyInjectionExtensions
         options.ChannelPrefix = RedisChannel.Literal(ChatHub.RedisChannelPrefix);
 
         services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(options));
+        services.AddSingleton<IPendingMessageCache, PendingMessageCache>();
         return services;
     }
 }

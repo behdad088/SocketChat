@@ -19,6 +19,7 @@ public static class MessageProcessedStatus
 {
     public const string Persisted = "persisted";
     public const string Rejected = "rejected";
+    public const string Failed = "failed";
 }
 
 public static class MessageRejectionReason

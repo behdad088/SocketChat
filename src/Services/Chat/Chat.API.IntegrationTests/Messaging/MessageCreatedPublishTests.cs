@@ -21,7 +21,7 @@ public class MessageCreatedPublishTests(ChatApiFixture fixture)
 
         // Act
         await publisher.PublishAsync(
-            new MessageCreatedEvent(messageId, conversationId, "test-user-1", "Test", null, createdAt),
+            new MessageCreatedEvent(messageId, conversationId, "test-user-1", "test-user-2", "Test", null, createdAt),
             CancellationToken.None);
 
         // Assert
@@ -39,6 +39,7 @@ public class MessageCreatedPublishTests(ChatApiFixture fixture)
         data.GetProperty("message_id").GetString().ShouldBe(messageId);
         data.GetProperty("conversation_id").GetString().ShouldBe(conversationId);
         data.GetProperty("sender_id").GetString().ShouldBe("test-user-1");
+        data.GetProperty("recipient_id").GetString().ShouldBe("test-user-2");
         data.GetProperty("content").GetString().ShouldBe("Test");
         data.GetProperty("replied_to").ValueKind.ShouldBe(JsonValueKind.Null);
         data.GetProperty("created_at").GetDateTimeOffset().ShouldBe(createdAt);

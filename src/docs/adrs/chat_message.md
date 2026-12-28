@@ -69,7 +69,7 @@ The cache is organized as one key per conversation holding the set of pending me
 (`chat:pending:msg:{messageId}`), with a TTL on the message-body key that comfortably exceeds the expected worst-case
 persistence latency. On load or reconnect, a client fetches persisted messages from the server-side database and
 pending messages from the cache (the conversation's id set, then the individual message keys) and merges both by
-message id (ULID) to reconstruct the complete history. When the background service successfully persists a message, it
+message id (ULID) to reconstruct the complete history. When Chat.API receives `MessageProcessed` for a message, it
 removes the id from the conversation's pending set and deletes the message's body key; the per-key TTL is a safety net
 if that cleanup step is ever missed; a read that finds a pending id whose body key has already expired simply skips
 it, since the message is by then guaranteed to already be in the database.
