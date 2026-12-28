@@ -1,0 +1,195 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Chat.EventProcessor.IntegrationTests.Infrastructure;
+using static Chat.EventProcessor.IntegrationTests.Infrastructure.IdentityEventPublisher;
+
+namespace Chat.EventProcessor.IntegrationTests.Messaging;
+
+[Collection(EventProcessorCollection.Name)]
+public class MessageCreatedEventsTests(EventProcessorFixture fixture)
+{
+    private const string CreatedExchange = "chat.message.created";
+    private const string CreatedType = "com.socketchat.chat.message.created";
+    private const string ProcessedExchange = "chat.message.processed";
+    private const string Queue = "chat.eventprocessor.message.created";
+
+    private static readonly TimeSpan SilenceWindow = TimeSpan.FromSeconds(1);
+
+    private static readonly Dictionary<string, (string Type, Func<MessageData, object?> Data)> InvalidEvents = new()
+    {
+        ["wrong type"] = ("com.socketchat.chat.message.processed", message => message),
+        ["no data"] = (CreatedType, _ => null),
+        ["empty message id"] = (CreatedType, message => message with { MessageId = "" }),
+        ["empty recipient id"] = (CreatedType, message => message with { RecipientId = "" }),
+        ["empty content"] = (CreatedType, message => message with { Content = "" })
+    };
+
+    public static IEnumerable<object[]> InvalidEventNames => InvalidEvents.Keys.Select(name => new object[] { name });
+
+    [Fact]
+    public async Task MessageCreated_IsSavedAndPublishesPersisted()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId);
+
+        await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        using var json = await fixture.Identity.ReadJsonAsync(processed);
+        json.ShouldNotBeNull();
+        json.RootElement.GetProperty("type").GetString().ShouldBe("com.socketchat.chat.message.processed");
+        json.RootElement.GetProperty("source").GetString().ShouldBe("urn:socketchat:chat-eventprocessor");
+        var data = json.RootElement.GetProperty("data");
+        data.GetProperty("message_id").GetString().ShouldBe(message.MessageId);
+        data.GetProperty("conversation_id").GetString().ShouldBe(chat.ConversationId);
+        data.GetProperty("sender_id").GetString().ShouldBe(chat.UserId);
+        data.GetProperty("recipient_id").GetString().ShouldBe(chat.PeerId);
+        data.GetProperty("status").GetString().ShouldBe("persisted");
+        data.GetProperty("reason").ValueKind.ShouldBe(JsonValueKind.Null);
+        var saved = await fixture.LoadMessageAsync(message.MessageId);
+        saved.ShouldNotBeNull();
+        saved.Content.ShouldBe("test");
+        saved.CreatedAt.ShouldBe(message.CreatedAt);
+    }
+
+    [Fact]
+    public async Task MessageCreated_Twice_PublishesPersistedBothTimes()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId);
+
+        await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+        (await ReadStatusAsync(processed)).ShouldBe(("persisted", message.MessageId));
+        await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        (await ReadStatusAsync(processed)).ShouldBe(("persisted", message.MessageId));
+    }
+
+    [Fact]
+    public async Task MessageCreated_ForAnUnknownConversation_PublishesRejectedNotFound()
+    {
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(
+            Ulid.NewUlid().ToString(), Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+
+        await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        using var json = await fixture.Identity.ReadJsonAsync(processed);
+        var data = json.ShouldNotBeNull().RootElement.GetProperty("data");
+        data.GetProperty("message_id").GetString().ShouldBe(message.MessageId);
+        data.GetProperty("status").GetString().ShouldBe("rejected");
+        data.GetProperty("reason").GetString().ShouldBe("not_found");
+        data.GetProperty("recipient_id").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task MessageCreated_FromANonParticipant_PublishesRejectedNotAllowed()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(chat.ConversationId, Guid.NewGuid().ToString(), chat.PeerId);
+
+        await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        using var json = await fixture.Identity.ReadJsonAsync(processed);
+        var data = json.ShouldNotBeNull().RootElement.GetProperty("data");
+        data.GetProperty("status").GetString().ShouldBe("rejected");
+        data.GetProperty("reason").GetString().ShouldBe("not_allowed");
+        data.GetProperty("recipient_id").ValueKind.ShouldBe(JsonValueKind.Null);
+        (await fixture.LoadMessageAsync(message.MessageId)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task MessageCreated_WhenTheFirstSaveConflicts_PublishesPersistedOnce()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId);
+        fixture.PersistFaults.ConflictOnce(message.MessageId);
+
+        await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        (await ReadStatusAsync(processed)).ShouldBe(("persisted", message.MessageId));
+        await Task.Delay(SilenceWindow);
+        (await fixture.Identity.CountMessagesAsync(processed)).ShouldBe(0u);
+    }
+
+    [Fact]
+    public async Task MessageCreated_WhenTwoAttemptsFail_PublishesOnlyPersisted()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId);
+        fixture.PersistFaults.FailTimes(message.MessageId, 2);
+
+        await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        (await ReadStatusAsync(processed)).ShouldBe(("persisted", message.MessageId));
+        await Task.Delay(SilenceWindow);
+        (await fixture.Identity.CountMessagesAsync(processed)).ShouldBe(0u);
+    }
+
+    [Fact]
+    public async Task MessageCreated_WhenEveryAttemptFails_PublishesFailedOnceAndDeadLetters()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId);
+        fixture.PersistFaults.FailTimes(message.MessageId, int.MaxValue);
+
+        var cloudEventId = await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        (await fixture.Identity.WaitForErrorQueueAsync(Queue, cloudEventId))
+            .ShouldNotBeNull().ShouldContainKey(RetryCountHeader);
+        using var json = await fixture.Identity.ReadJsonAsync(processed);
+        var data = json.ShouldNotBeNull().RootElement.GetProperty("data");
+        data.GetProperty("message_id").GetString().ShouldBe(message.MessageId);
+        data.GetProperty("status").GetString().ShouldBe("failed");
+        data.GetProperty("recipient_id").GetString().ShouldBe(chat.PeerId);
+        data.GetProperty("reason").ValueKind.ShouldBe(JsonValueKind.Null);
+        await Task.Delay(SilenceWindow);
+        (await fixture.Identity.CountMessagesAsync(processed)).ShouldBe(0u);
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidEventNames))]
+    public async Task InvalidMessageCreated_IsDeadLetteredWithoutRetriesOrAnEvent(string invalidEvent)
+    {
+        var (type, data) = InvalidEvents[invalidEvent];
+        var chat = await fixture.StartConversationAsync();
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+
+        var cloudEventId = await fixture.Identity.PublishAsync(
+            CreatedExchange, type, data(MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId)));
+
+        (await fixture.Identity.WaitForErrorQueueAsync(Queue, cloudEventId))
+            .ShouldNotBeNull().ShouldNotContainKey(RetryCountHeader);
+        await Task.Delay(SilenceWindow);
+        (await fixture.Identity.CountMessagesAsync(processed)).ShouldBe(0u);
+    }
+
+    private async Task<(string Status, string MessageId)> ReadStatusAsync(string queue)
+    {
+        using var json = await fixture.Identity.ReadJsonAsync(queue);
+        var data = json.ShouldNotBeNull().RootElement.GetProperty("data");
+        return (data.GetProperty("status").GetString()!, data.GetProperty("message_id").GetString()!);
+    }
+
+    public sealed record MessageData(
+        [property: JsonPropertyName("message_id")] string MessageId,
+        [property: JsonPropertyName("conversation_id")] string ConversationId,
+        [property: JsonPropertyName("sender_id")] string SenderId,
+        [property: JsonPropertyName("recipient_id")] string RecipientId,
+        [property: JsonPropertyName("content")] string Content,
+        [property: JsonPropertyName("replied_to")] string? RepliedTo,
+        [property: JsonPropertyName("created_at")] DateTimeOffset CreatedAt)
+    {
+        public static MessageData New(string conversationId, string senderId, string recipientId)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var at = new DateTimeOffset(now.UtcTicks - now.UtcTicks % TimeSpan.TicksPerMillisecond, TimeSpan.Zero);
+            return new MessageData(Ulid.NewUlid(at).ToString(), conversationId, senderId, recipientId, "test", null, at);
+        }
+    }
+}

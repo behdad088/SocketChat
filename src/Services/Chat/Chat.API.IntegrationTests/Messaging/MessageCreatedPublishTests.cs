@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Chat.API.IntegrationTests.Infrastructure;
-using Chat.Api.Messaging;
 using Chat.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 

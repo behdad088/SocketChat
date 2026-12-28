@@ -81,6 +81,20 @@ public sealed class IdentityEventPublisher : IAsyncDisposable
 
     public Task<uint> CountMessagesAsync(string queue) => _channel.MessageCountAsync(queue);
 
+    // Returns the body of the next message on the queue, or null when none arrives within 10 s.
+    public async Task<JsonDocument?> ReadJsonAsync(string queue)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (await _channel.BasicGetAsync(queue, autoAck: true) is { } message)
+                return JsonDocument.Parse(message.Body);
+            await Task.Delay(50);
+        }
+
+        return null;
+    }
+
     // A message MassTransit dead-letters keeps its body and AMQP message id in `<queue>_error`. Returns its
     // headers, or null when it doesn't arrive within 30 s.
     public async Task<IDictionary<string, object?>?> WaitForErrorQueueAsync(string queue, Guid messageId)

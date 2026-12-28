@@ -1,7 +1,6 @@
 using Chat.Messaging;
 using FluentValidation;
 using MassTransit;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using RabbitMQ.Client;
 using Shared.Configurations;
 
@@ -17,8 +16,7 @@ public static class DependencyInjectionExtensions
     {
         services.TrySetConfiguration<RabbitMqConfigurations>(configuration, out var rabbitMqConfigurations);
 
-        services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton<IChatEventPublisher, ChatEventPublisher>();
+        services.AddChatEventPublisher("urn:socketchat:chat-api");
         // FastEndpoints only resolves validators that match an endpoint's request.
         services.AddSingleton<IValidator<MessageProcessedEvent>, MessageProcessedEventValidator>();
 
