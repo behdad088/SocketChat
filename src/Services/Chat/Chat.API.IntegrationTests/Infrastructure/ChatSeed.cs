@@ -50,6 +50,13 @@ public sealed class ChatSeed(IServiceProvider services)
         result.ShouldBeOfType<SetChannelPreferencesResult.Applied>();
     }
 
+    public async Task DeleteMessageAsync(string messageId, string deleterId)
+    {
+        var result = await WriteAsync(session => services.GetRequiredService<DeleteMessage>()(
+            session, new DeleteMessageParameters(messageId, deleterId, DateTimeOffset.UtcNow), CancellationToken.None));
+        result.ShouldBeOfType<DeleteMessageResult.Applied>();
+    }
+
     private async Task<T> WriteAsync<T>(Func<IDocumentSession, Task<T>> write)
     {
         await using var session = Store.LightweightSession();
