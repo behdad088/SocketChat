@@ -201,6 +201,84 @@ public class SendMessageTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task Send_WhenTheSenderDisconnectsDuringThePublish_StillPublishesAndKeepsItPending()
+    {
+        await using var chat = await ChatAsync();
+        var queue = await fixture.Broker.BindQueueAsync(CreatedExchange);
+        fixture.Faults.BeforePublish(chat.ConversationId, chat.SenderConnection.StopAndAwaitAbortAsync);
+
+        await Task.WhenAny(SendAsync(chat.SenderConnection, Request(chat.ConversationId)));
+
+        using var json = await fixture.Broker.ReadJsonAsync(queue);
+        var messageId = json.ShouldNotBeNull().RootElement.GetProperty("data").GetProperty("message_id").GetString()!;
+        (await Cache.IsPendingAsync(chat.ConversationId, messageId)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Send_AResendWhosePublishFails_KeepsAnEntryAnEarlierAttemptPublished()
+    {
+        await using var chat = await ChatAsync();
+        var request = Request(chat.ConversationId);
+        var first = await SendAsync(chat.SenderConnection, request);
+        fixture.Faults.FailPublish(chat.ConversationId);
+
+        await SendAsync(chat.SenderConnection, request).ShouldFailWithAsync(HubErrors.Unavailable);
+
+        (await Cache.IsPendingAsync(chat.ConversationId, first.MessageId)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Send_AResendWhosePublishFailsLikeTheFirst_RemovesThePendingEntry()
+    {
+        await using var chat = await ChatAsync();
+        var request = Request(chat.ConversationId);
+        fixture.Faults.FailPublish(chat.ConversationId);
+        await SendAsync(chat.SenderConnection, request).ShouldFailWithAsync(HubErrors.Unavailable);
+
+        await SendAsync(chat.SenderConnection, request).ShouldFailWithAsync(HubErrors.Unavailable);
+
+        var messageId = await ReservedMessageIdAsync(chat.Sender, request.CorrelationId);
+        (await Cache.IsPendingAsync(chat.ConversationId, messageId)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Send_WhenAResendPublishesWhileTheFirstPublishHangs_KeepsThePendingEntry()
+    {
+        await using var chat = await ChatAsync();
+        await using var other = await ConnectAsync(chat.Sender);
+        var request = Request(chat.ConversationId);
+        var resent = new TaskCompletionSource<SendMessageResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Faults.BeforePublish(chat.ConversationId, async _ =>
+        {
+            resent.SetResult(await SendAsync(other, request));
+            throw new TimeoutException("test");
+        });
+
+        await SendAsync(chat.SenderConnection, request).ShouldFailWithAsync(HubErrors.Unavailable);
+
+        var messageId = (await resent.Task).MessageId;
+        (await Cache.IsPendingAsync(chat.ConversationId, messageId)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Send_WhenAResendFailsWhileTheFirstAttemptIsPublishing_KeepsThePendingEntry()
+    {
+        await using var chat = await ChatAsync();
+        await using var other = await ConnectAsync(chat.Sender);
+        var request = Request(chat.ConversationId);
+        fixture.Faults.BeforePublish(chat.ConversationId, async _ =>
+        {
+            fixture.Faults.FailPublish(chat.ConversationId);
+            await SendAsync(other, request).ShouldFailWithAsync(HubErrors.Unavailable);
+            fixture.Faults.Clear(chat.ConversationId);
+        });
+
+        var first = await SendAsync(chat.SenderConnection, request);
+
+        (await Cache.IsPendingAsync(chat.ConversationId, first.MessageId)).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Send_AResendAfterTheMessageWasSavedAndDeleted_PublishesAndPushesNothing()
     {
         await using var chat = await ChatAsync();
@@ -241,6 +319,124 @@ public class SendMessageTests(ChatApiFixture fixture)
 
         await Task.Delay(SilenceWindow);
         (await fixture.Broker.CountMessagesAsync(queue)).ShouldBe(0u);
+    }
+
+    [Fact]
+    public async Task Send_ReplyingToASavedMessage_Succeeds()
+    {
+        await using var chat = await ChatAsync();
+        var target = await fixture.Seed.MessageAsync(chat.ConversationId, chat.Recipient);
+
+        var result = await SendAsync(chat.SenderConnection, Request(chat.ConversationId) with { RepliedTo = target });
+
+        result.MessageId.ShouldNotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Send_ReplyingToAPendingMessage_Succeeds()
+    {
+        await using var chat = await ChatAsync();
+        var target = await SendAsync(chat.SenderConnection, Request(chat.ConversationId));
+
+        var result = await SendAsync(
+            chat.SenderConnection, Request(chat.ConversationId) with { RepliedTo = target.MessageId });
+
+        result.MessageId.ShouldNotBe(target.MessageId);
+    }
+
+    [Fact]
+    public async Task Send_AResentReplyWhoseTargetLeftTheCache_SendsTheReservedMessage()
+    {
+        await using var chat = await ChatAsync();
+        var target = await SendAsync(chat.SenderConnection, Request(chat.ConversationId));
+        var reply = Request(chat.ConversationId) with { RepliedTo = target.MessageId };
+        var first = await SendAsync(chat.SenderConnection, reply);
+        await Cache.RemoveAsync(chat.ConversationId, target.MessageId);
+        await Cache.RemoveAsync(chat.ConversationId, first.MessageId);
+
+        var resent = await SendAsync(chat.SenderConnection, reply);
+
+        resent.ShouldBe(first);
+        (await Cache.IsPendingAsync(chat.ConversationId, first.MessageId)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Send_WhenTheReservationExpiresDuringAReplyResend_SendsTheReservedMessage()
+    {
+        await using var chat = await ChatAsync();
+        var otherConversation = await fixture.Seed.ConversationAsync(chat.Sender, await fixture.Seed.ProfileAsync());
+        var foreignTarget = await fixture.Seed.MessageAsync(otherConversation, chat.Sender);
+        var request = Request(chat.ConversationId);
+        var first = await SendAsync(chat.SenderConnection, request);
+        fixture.Faults.AfterCorrelationLookup(request.CorrelationId, async () =>
+        {
+            await using var redis = await ConnectionMultiplexer.ConnectAsync(fixture.RedisConnectionString);
+            await redis.GetDatabase()
+                .KeyDeleteAsync(PendingMessageCache.CorrelationKey(chat.Sender, request.CorrelationId));
+        });
+
+        var resent = await SendAsync(chat.SenderConnection, request with { RepliedTo = foreignTarget });
+
+        resent.ShouldBe(first);
+        var pending = (await Cache.ListAsync(chat.ConversationId)).ShouldHaveSingleItem();
+        pending.MessageId.ShouldBe(first.MessageId);
+        pending.RepliedTo.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Send_ReplyingToAMessageOfAnotherConversation_FailsInvalid()
+    {
+        await using var chat = await ChatAsync();
+        var otherConversation = await fixture.Seed.ConversationAsync(chat.Sender, await fixture.Seed.ProfileAsync());
+        var target = await fixture.Seed.MessageAsync(otherConversation, chat.Sender);
+
+        await SendAsync(chat.SenderConnection, Request(chat.ConversationId) with { RepliedTo = target })
+            .ShouldFailWithAsync(HubErrors.Invalid);
+    }
+
+    [Fact]
+    public async Task Send_ReplyingToAPendingMessageOfAnotherConversation_FailsInvalid()
+    {
+        await using var chat = await ChatAsync();
+        await using var other = await ChatAsync();
+        var target = await SendAsync(other.SenderConnection, Request(other.ConversationId));
+
+        await SendAsync(chat.SenderConnection, Request(chat.ConversationId) with { RepliedTo = target.MessageId })
+            .ShouldFailWithAsync(HubErrors.Invalid);
+    }
+
+    [Fact]
+    public async Task Send_ReplyingToAnUnknownMessage_FailsInvalid()
+    {
+        await using var chat = await ChatAsync();
+
+        await SendAsync(
+                chat.SenderConnection, Request(chat.ConversationId) with { RepliedTo = Ulid.NewUlid().ToString() })
+            .ShouldFailWithAsync(HubErrors.Invalid);
+    }
+
+    [Fact]
+    public async Task Send_AReplyWhenTheReservationLookupFails_FailsUnavailable()
+    {
+        await using var chat = await ChatAsync();
+        var target = await SendAsync(chat.SenderConnection, Request(chat.ConversationId));
+        var reply = Request(chat.ConversationId) with { RepliedTo = target.MessageId };
+        fixture.Faults.FailCorrelationLookup(reply.CorrelationId);
+
+        await SendAsync(chat.SenderConnection, reply).ShouldFailWithAsync(HubErrors.Unavailable);
+    }
+
+    [Fact]
+    public async Task Send_WhenTheAddTimesOutAfterReachingTheCache_LeavesNothingPending()
+    {
+        await using var chat = await ChatAsync();
+        var request = Request(chat.ConversationId);
+        fixture.Faults.FailAfterAdd(chat.ConversationId);
+
+        await SendAsync(chat.SenderConnection, request).ShouldFailWithAsync(HubErrors.Unavailable);
+
+        var messageId = await ReservedMessageIdAsync(chat.Sender, request.CorrelationId);
+        (await Cache.IsPendingAsync(chat.ConversationId, messageId)).ShouldBeFalse();
     }
 
     [Fact]

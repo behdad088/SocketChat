@@ -27,6 +27,20 @@ public class GetMessageChangesQueryTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task Changes_FromTheZeroUlid_ReturnEveryMessage()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var ids = new[] { 10, 20 }.Select(MessageIdAt).ToList();
+        foreach (var id in ids)
+            await fixture.PersistAsync(chat, chat.UserId, id);
+        var zero = Ulid.Empty.ToString();
+
+        var changes = await ChangesAsync(new MessageCheckpoint(chat.ConversationId, zero, zero));
+
+        changes.Single().NewMessages.Select(message => message.Id).ShouldBe(ids);
+    }
+
+    [Fact]
     public async Task Changes_ReturnOlderMessagesWhoseRevisionPassedTheCheckpoint()
     {
         var chat = await fixture.StartConversationAsync();

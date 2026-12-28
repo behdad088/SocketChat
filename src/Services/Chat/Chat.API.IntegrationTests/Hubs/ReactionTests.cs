@@ -90,6 +90,8 @@ public class ReactionTests(ChatApiFixture fixture)
     [Theory]
     [InlineData("👍🏽")]
     [InlineData("👨‍👩‍👧")]
+    [InlineData("\U0001F469\U0001F3FB\u200D\u2764\uFE0F\u200D\U0001F48B\u200D\U0001F468\U0001F3FF")]
+    [InlineData("\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F")]
     public async Task SetReaction_WithAMultiCodePointEmoji_Succeeds(string emoji)
     {
         await using var chat = await fixture.ChatAsync();
@@ -140,6 +142,18 @@ public class ReactionTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task RemoveReaction_OnADeletedMessage_FailsDeleted()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var messageId = await fixture.Seed.MessageAsync(chat.ConversationId, chat.Sender);
+        await SetAsync(chat.RecipientConnection, new SetReactionRequest(chat.ConversationId, messageId, "👍"));
+        await fixture.Seed.DeleteMessageAsync(messageId, chat.Sender);
+
+        await RemoveAsync(chat.RecipientConnection, new RemoveReactionRequest(chat.ConversationId, messageId))
+            .ShouldFailWithAsync(HubErrors.Deleted);
+    }
+
+    [Fact]
     public async Task SetReaction_OnAPendingMessage_FailsNotSavedYet()
     {
         await using var chat = await fixture.ChatAsync();
@@ -170,6 +184,18 @@ public class ReactionTests(ChatApiFixture fixture)
     {
         await using var chat = await fixture.ChatAsync();
         var messageId = await fixture.Seed.MessageAsync(chat.ConversationId, chat.Sender);
+
+        await SetAsync(chat.RecipientConnection, new SetReactionRequest(chat.ConversationId, messageId, emoji))
+            .ShouldFailWithAsync(HubErrors.Invalid);
+    }
+
+    [Fact]
+    public async Task SetReaction_WithOneCharacterOver32CodeUnits_FailsInvalid()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var messageId = await fixture.Seed.MessageAsync(chat.ConversationId, chat.Sender);
+        // One text element: a base letter carrying 32 combining acute accents, 33 UTF-16 code units.
+        var emoji = "a" + new string('\u0301', 32);
 
         await SetAsync(chat.RecipientConnection, new SetReactionRequest(chat.ConversationId, messageId, emoji))
             .ShouldFailWithAsync(HubErrors.Invalid);

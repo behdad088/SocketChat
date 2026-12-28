@@ -1,6 +1,5 @@
 using Chat.Api.Authentication;
 using Chat.Api.Features;
-using Chat.Api.Redis;
 using Chat.Storage.Commands;
 using Chat.Storage.Documents;
 using Microsoft.AspNetCore.Authorization;
@@ -87,30 +86,21 @@ public sealed partial class ChatHub
         if (conversation is null || !conversation.Participants.Contains(CallerId))
             throw HubErrors.Of(HubErrors.NotFound);
 
-        var message = await session.LoadAsync<MessageDocument>(messageId, ct);
-        if (message is not null)
-            return message.ConversationId == conversationId ? conversation : throw HubErrors.Of(HubErrors.NotFound);
-
-        bool isPending;
-        try
+        return await FindMessageAsync(session, conversationId, messageId, ct) switch
         {
-            isPending = await pendingCache.IsPendingAsync(conversationId, messageId);
-        }
-        catch (PendingCacheUnavailableException exception)
-        {
-            logger.LogWarning(exception, "Could not check pending message {MessageId}", messageId);
-            throw HubErrors.Of(HubErrors.Unavailable);
-        }
-
-        throw HubErrors.Of(isPending ? HubErrors.NotSavedYet : HubErrors.NotFound);
+            MessageState.Saved => conversation,
+            MessageState.Pending => throw HubErrors.Of(HubErrors.NotSavedYet),
+            _ => throw HubErrors.Of(HubErrors.NotFound)
+        };
     }
 
     private async Task PushMessageUpdatedAsync(ConversationDocument conversation, string messageId)
     {
         try
         {
+            // The change is saved by now, so the caller disconnecting must not keep it from the other participant.
             await using var session = store.QuerySession();
-            var message = await session.LoadAsync<MessageDocument>(messageId, Context.ConnectionAborted);
+            var message = await session.LoadAsync<MessageDocument>(messageId, CancellationToken.None);
             if (message is not null)
                 await Clients.Users(conversation.Participants).MessageUpdated(ChatMessageNotification.From(message));
         }

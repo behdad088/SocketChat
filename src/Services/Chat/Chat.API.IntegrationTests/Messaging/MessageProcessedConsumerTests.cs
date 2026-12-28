@@ -61,6 +61,29 @@ public class MessageProcessedConsumerTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task Rejected_WithARecipient_ReachesBoth()
+    {
+        // Arrange
+        var (sender, recipient) = (NewUserId(), NewUserId());
+        await using var senderConnection = await ConnectAsync(sender);
+        await using var recipientConnection = await ConnectAsync(recipient);
+        var senderReceived = Receive(senderConnection);
+        var recipientReceived = Receive(recipientConnection);
+        var messageId = Ulid.NewUlid().ToString();
+        var conversationId = Ulid.NewUlid().ToString();
+
+        // Act
+        await fixture.Broker.PublishAsync(Exchange, ProcessedType,
+            Event(sender, recipient, status: "rejected", reason: "not_allowed", messageId: messageId,
+                conversationId: conversationId));
+
+        // Assert
+        var expected = new MessageProcessedNotification(messageId, conversationId, "rejected", "not_allowed");
+        (await senderReceived.WaitAsync(ReceiveTimeout)).ShouldBe(expected);
+        (await recipientReceived.WaitAsync(ReceiveTimeout)).ShouldBe(expected);
+    }
+
+    [Fact]
     public async Task Rejected_WithoutARecipient_ReachesOnlyTheSender()
     {
         // Arrange

@@ -1,3 +1,4 @@
+using Chat.Messaging;
 using Chat.Storage.Commands;
 using Chat.Storage.Documents;
 using Marten;
@@ -39,6 +40,8 @@ public class EventProcessorFixture : IAsyncLifetime
 
     public PersistFaults PersistFaults { get; } = new();
 
+    public PublishFaults PublishFaults { get; } = new();
+
     public async Task InitializeAsync()
     {
         await Task.WhenAll(_postgres.StartAsync(), _rabbitMq.StartAsync());
@@ -59,6 +62,9 @@ public class EventProcessorFixture : IAsyncLifetime
                 services.AddSingleton<PersistMessage>(provider => PersistFaults.Wrap(
                     provider.GetRequiredService<PersistMessageCommand>().Execute,
                     provider.GetRequiredService<IDocumentStore>()));
+                services.AddSingleton<IChatEventPublisher>(provider => PublishFaults.Wrap(
+                    ActivatorUtilities.CreateInstance<ChatEventPublisher>(
+                        provider, "urn:socketchat:chat-eventprocessor")));
             }));
 
         // Starts the host, which binds the queues before any test publishes.

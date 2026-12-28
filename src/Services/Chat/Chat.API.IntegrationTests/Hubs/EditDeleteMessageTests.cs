@@ -3,6 +3,8 @@ using Chat.Api.Authentication;
 using Chat.Api.Hubs;
 using Chat.Api.Redis;
 using Chat.Messaging;
+using Chat.Storage.Commands;
+using Marten;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,6 +73,20 @@ public class EditDeleteMessageTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task Edit_WhenTheEditorDisconnectsAfterTheSave_StillPushesToThePeer()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var messageId = await fixture.Seed.MessageAsync(chat.ConversationId, chat.Sender);
+        var recipientReceived = Updated(chat.RecipientConnection);
+        fixture.Faults.AfterMessageCommit(messageId, chat.SenderConnection.StopAndAwaitAbortAsync);
+
+        await Task.WhenAny(
+            EditAsync(chat.SenderConnection, new EditMessageRequest(chat.ConversationId, messageId, "test edited")));
+
+        (await recipientReceived.WaitAsync(ReceiveTimeout)).Content.ShouldBe("test edited");
+    }
+
+    [Fact]
     public async Task Delete_Again_SucceedsAndPushesNothing()
     {
         await using var chat = await fixture.ChatAsync();
@@ -91,6 +107,16 @@ public class EditDeleteMessageTests(ChatApiFixture fixture)
         var messageId = await fixture.Seed.MessageAsync(chat.ConversationId, chat.Sender);
 
         await EditAsync(chat.RecipientConnection, new EditMessageRequest(chat.ConversationId, messageId, "test edited"))
+            .ShouldFailWithAsync(HubErrors.NotAllowed);
+    }
+
+    [Fact]
+    public async Task Delete_ByThePeer_FailsNotAllowed()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var messageId = await fixture.Seed.MessageAsync(chat.ConversationId, chat.Sender);
+
+        await DeleteAsync(chat.RecipientConnection, new DeleteMessageRequest(chat.ConversationId, messageId))
             .ShouldFailWithAsync(HubErrors.NotAllowed);
     }
 
@@ -159,6 +185,47 @@ public class EditDeleteMessageTests(ChatApiFixture fixture)
 
         await EditAsync(chat.SenderConnection, new EditMessageRequest(chat.ConversationId, messageId, "test edited"))
             .ShouldFailWithAsync(HubErrors.NotSavedYet);
+    }
+
+    [Fact]
+    public async Task Delete_OfAPendingMessage_FailsNotSavedYet()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var messageId = Ulid.NewUlid().ToString();
+        await fixture.Factory.Services.GetRequiredService<IPendingMessageCache>().AddAsync(new MessageCreatedEvent(
+            messageId, chat.ConversationId, chat.Sender, chat.Recipient, "test", null, DateTimeOffset.UtcNow));
+
+        await DeleteAsync(chat.SenderConnection, new DeleteMessageRequest(chat.ConversationId, messageId))
+            .ShouldFailWithAsync(HubErrors.NotSavedYet);
+    }
+
+    [Fact]
+    public async Task Edit_OfAMessageSavedWhileItIsLookedUp_Applies()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var now = DateTimeOffset.UtcNow;
+        var createdAt = now.AddTicks(-(now.UtcTicks % TimeSpan.TicksPerMillisecond));
+        var message = new MessageCreatedEvent(
+            Ulid.NewUlid(createdAt).ToString(), chat.ConversationId, chat.Sender, chat.Recipient, "test", null,
+            createdAt);
+        var cache = fixture.Factory.Services.GetRequiredService<IPendingMessageCache>();
+        await cache.AddAsync(message);
+        // Between the hub's database load and its pending check, the message is saved and its entry removed.
+        fixture.Faults.BeforeIsPending(chat.ConversationId, async () =>
+        {
+            await using var session = fixture.Factory.Services.GetRequiredService<IDocumentStore>().LightweightSession();
+            await fixture.Factory.Services.GetRequiredService<PersistMessage>()(session,
+                new PersistMessageParameters(message.MessageId, chat.ConversationId, chat.Sender, "test", null, createdAt),
+                CancellationToken.None);
+            await session.SaveChangesAsync();
+            await cache.RemoveAsync(chat.ConversationId, message.MessageId);
+        });
+        var received = Updated(chat.RecipientConnection);
+
+        await EditAsync(chat.SenderConnection,
+            new EditMessageRequest(chat.ConversationId, message.MessageId, "test edited"));
+
+        (await received.WaitAsync(ReceiveTimeout)).Content.ShouldBe("test edited");
     }
 
     [Fact]

@@ -57,6 +57,13 @@ public sealed class ChatSeed(IServiceProvider services)
         result.ShouldBeOfType<DeleteMessageResult.Applied>();
     }
 
+    public async Task EditMessageAsync(string messageId, string editorId, string content)
+    {
+        var result = await WriteAsync(session => services.GetRequiredService<EditMessage>()(
+            session, new EditMessageParameters(messageId, editorId, content, DateTimeOffset.UtcNow), CancellationToken.None));
+        result.ShouldBeOfType<EditMessageResult.Applied>();
+    }
+
     private async Task<T> WriteAsync<T>(Func<IDocumentSession, Task<T>> write)
     {
         await using var session = Store.LightweightSession();

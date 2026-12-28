@@ -65,14 +65,16 @@ message, any device of either user can recover it from the cache on load or reco
 happened to be online at the moment of delivery.
 
 The cache is organized as one key per conversation holding the set of pending message ids
-(`chat:pending:{conversationId}`, a plain Redis Set), plus one key per message holding its body
-(`chat:pending:msg:{messageId}`), with a TTL on the message-body key that comfortably exceeds the expected worst-case
-persistence latency. On load or reconnect, a client fetches persisted messages from the server-side database and
-pending messages from the cache (the conversation's id set, then the individual message keys) and merges both by
-message id (ULID) to reconstruct the complete history. When Chat.API receives `MessageProcessed` for a message, it
-removes the id from the conversation's pending set and deletes the message's body key; the per-key TTL is a safety net
-if that cleanup step is ever missed; a read that finds a pending id whose body key has already expired simply skips
-it, since the message is by then guaranteed to already be in the database.
+(`chat:pending:{<conversationId>}`, a plain Redis Set), plus one key per message holding its body
+(`chat:pending:{<conversationId>}:msg:<messageId>`), with a TTL on the message-body key that comfortably exceeds the
+expected worst-case persistence latency. The braces are literal: they are a Redis Cluster hash tag, so a
+conversation's set and bodies hash to the same slot and can be changed together in one transaction or script. On load
+or reconnect, a client fetches persisted messages from the server-side database and pending messages from the cache
+(the conversation's id set, then the individual message keys) and merges both by message id (ULID) to reconstruct the
+complete history. When Chat.API receives `MessageProcessed` for a message, it removes the id from the conversation's
+pending set and deletes the message's body key; the per-key TTL is a safety net if that cleanup step is ever missed; a
+read that finds a pending id whose body key has already expired skips it and removes the id from the set, since the
+message is by then guaranteed to already be in the database.
 
 **Message send → delivery → persistence flow:**
 
@@ -98,10 +100,11 @@ durability mechanism; the server-side database remains the sole source of truth,
 IndexedDB cache never causes data loss or inconsistency; it only means falling back to a normal fetch.
 
 On load, the client renders whatever it has cached locally, then asks the server for anything newer than its local
-high-water mark (`LastMessageId`, already tracked per conversation); a standard delta/incremental sync. The
-reconciled view a client renders is therefore a three-way merge: the local IndexedDB cache (fast, possibly slightly
-stale), the delta of persisted messages newer than the local high-water mark, and the pending messages held in the
-distributed cache (not yet persisted at all).
+id checkpoint (`LastMessageId`, already tracked per conversation; normally the highest id seen, held below the oldest
+pending message, as described below); a standard delta/incremental sync. The reconciled view a client renders is
+therefore a three-way merge: the local IndexedDB cache (fast, possibly slightly stale), the delta of persisted
+messages newer than the id checkpoint, and the pending messages held in the distributed cache (not yet persisted at
+all).
 
 Edits and deletes require their own invalidation path, since a delta query by `Id` only surfaces new messages, not
 changes to ones already cached; a message's `Id` is assigned once at creation and never changes, so it cannot be used
@@ -114,8 +117,9 @@ deletes (`IsDeleted`/
 event for a hard delete would be unrecoverable, defeating the same pull-based backstop pattern used everywhere else in
 this design.
 
-The client does not track or send any per-message state to do this; it keeps exactly two values per conversation: the
-highest `Id` it has seen, and the highest `RevisionId` it has seen. On reconnect, it asks the server for every message
+The client does not track or send any per-message state to do this; it keeps exactly two values per conversation: an
+id checkpoint (the highest `Id` it has seen, held below the oldest pending message), and the highest `RevisionId` it
+has seen. On reconnect, it asks the server for every message
 in that conversation where `Id` is greater than its stored id checkpoint, or `RevisionId` is greater than its stored
 revision checkpoint; one query, one pair of ULIDs, regardless of whether the conversation has ten messages or a
 hundred thousand, and regardless of how many of them changed while the client was away. The database's `WHERE` clause
@@ -124,6 +128,12 @@ whatever rows come back. This also means the same check, run once per conversati
 across every conversation the client knows about when the app starts or the connection re-establishes; not one request
 per conversation, and not on every page render; since each conversation's checkpoint pair is just one small row the
 client already has locally.
+
+Pending messages limit how far the id checkpoint moves: a message's `Id` is minted when it is sent, but it can be
+saved after newer messages. The client keeps a conversation's id checkpoint below the oldest message it holds as
+pending: it never advances the checkpoint past that message, and when a sync returns a pending message older than the
+checkpoint (a resend can re-add an old id), it moves the checkpoint back below it. That message, once saved, is then
+newer than the checkpoint and comes back as new.
 
 **Reconnect / reconciliation flow (per conversation, batched across all conversations in one request):**
 
@@ -150,8 +160,8 @@ reuses the same client-generated correlation id rather than minting a new one. B
 scaled, a resend can land on a different instance than the original attempt, so the same distributed cache maps
 `correlationId -> ULID` with a TTL longer than the retry window. On a resend, the hub checks this cache first and
 returns the existing ULID and republishes the stored event instead of minting a new one; the save is idempotent on the
-ULID, so republishing a message that was already saved changes nothing, and a lost-ack retry never becomes a second
-real message. This is a separate guard from the Postgres insert-guard, which dedupes by ULID at persistence time and would
+ULID, so a lost-ack retry never becomes a second real message. When the message is already saved, the resend returns
+its ULID without republishing or pushing it again, since the saved copy may have been edited or deleted since. This is a separate guard from the Postgres insert-guard, which dedupes by ULID at persistence time and would
 not catch this case, since a resend without the cache would mint a new ULID each time.
 - Recipients can see a message before it is durably persisted in the server-side database; during that gap, durability
 is provided by the server-side distributed cache rather than any one device's local storage, so it applies uniformly

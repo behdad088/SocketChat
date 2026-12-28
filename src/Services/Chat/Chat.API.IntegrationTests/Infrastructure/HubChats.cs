@@ -18,7 +18,6 @@ public sealed record HubChat(
 
 public static class HubChats
 {
-    // Two profiles, a conversation between them, and a hub connection for each.
     public static async Task<HubChat> ChatAsync(this ChatApiFixture fixture)
     {
         var sender = await fixture.Seed.ProfileAsync();
@@ -34,6 +33,19 @@ public static class HubChats
         var connection = await fixture.ConnectAsync(fixture.Factory, TestTokens.Create(userId));
         await fixture.WaitForUserSubscribersAsync(userId, hosts: 1);
         return connection;
+    }
+
+    // Returns once the server has cancelled serverToken, or after 2 s when serverToken ignores the disconnect.
+    public static async Task StopAndAwaitAbortAsync(this HubConnection connection, CancellationToken serverToken)
+    {
+        _ = connection.StopAsync();
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), serverToken);
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     public static Task<T> Receive<T>(this HubConnection connection, string method)

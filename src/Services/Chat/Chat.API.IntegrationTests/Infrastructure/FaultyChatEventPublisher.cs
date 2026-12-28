@@ -4,8 +4,15 @@ namespace Chat.API.IntegrationTests.Infrastructure;
 
 public sealed class FaultyChatEventPublisher(IChatEventPublisher inner, ChatFaults faults) : IChatEventPublisher
 {
-    public Task PublishAsync<TEvent>(TEvent @event, CancellationToken ct) where TEvent : class, IChatEvent =>
-        @event is MessageCreatedEvent message && faults.PublishFails(message.ConversationId)
-            ? throw new InvalidOperationException("test")
-            : inner.PublishAsync(@event, ct);
+    public async Task PublishAsync<TEvent>(TEvent @event, CancellationToken ct) where TEvent : class, IChatEvent
+    {
+        if (@event is MessageCreatedEvent message)
+        {
+            if (faults.PublishFails(message.ConversationId))
+                throw new InvalidOperationException("test");
+            await faults.RunBeforePublishAsync(message.ConversationId, ct);
+        }
+
+        await inner.PublishAsync(@event, ct);
+    }
 }
