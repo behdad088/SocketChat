@@ -39,5 +39,8 @@ public sealed class ThrowingChatHubContext : IHubContext<ChatHub, IChatClient>
 
         public Task ChannelUpdated(ChannelUpdatedNotification notification) =>
             throw new InvalidOperationException("Test hub context.");
+
+        public Task MessageReceived(ChatMessageNotification notification) =>
+            throw new InvalidOperationException("Test hub context.");
     }
 }

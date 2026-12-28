@@ -64,6 +64,8 @@ public sealed class ChatEventBroker : IAsyncDisposable
         return queue.QueueName;
     }
 
+    public Task<uint> CountMessagesAsync(string queue) => _channel.MessageCountAsync(queue);
+
     // Returns the body of the next message on the queue, or null when none arrives within 10 s.
     public async Task<JsonDocument?> ReadJsonAsync(string queue)
     {

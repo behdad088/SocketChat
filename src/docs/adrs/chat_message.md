@@ -149,8 +149,9 @@ optimistic UI entry until the server-assigned id is returned.
 reuses the same client-generated correlation id rather than minting a new one. Because the API layer is horizontally
 scaled, a resend can land on a different instance than the original attempt, so the same distributed cache maps
 `correlationId -> ULID` with a TTL longer than the retry window. On a resend, the hub checks this cache first and
-returns the existing ULID instead of minting/publishing again, preventing a lost-ack retry from becoming a second real
-message. This is a separate guard from the Postgres insert-guard, which dedupes by ULID at persistence time and would
+returns the existing ULID and republishes the stored event instead of minting a new one; the save is idempotent on the
+ULID, so republishing a message that was already saved changes nothing, and a lost-ack retry never becomes a second
+real message. This is a separate guard from the Postgres insert-guard, which dedupes by ULID at persistence time and would
 not catch this case, since a resend without the cache would mint a new ULID each time.
 - Recipients can see a message before it is durably persisted in the server-side database; during that gap, durability
 is provided by the server-side distributed cache rather than any one device's local storage, so it applies uniformly
