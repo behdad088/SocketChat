@@ -1,0 +1,59 @@
+using Chat.Api.Authentication;
+using Chat.Storage.Commands;
+using Chat.Storage.Queries;
+using Marten;
+
+namespace Chat.Api.Features.StartConversation;
+
+public class Endpoint(
+    IDocumentStore store,
+    GetProfile getProfile,
+    Chat.Storage.Commands.StartConversation startConversation,
+    TimeProvider timeProvider) : Endpoint<Request, Response>
+{
+    public override void Configure()
+    {
+        Post("/chat/conversations");
+        Policies(ChatPolicies.CanRead, ChatPolicies.CanWrite);
+        DontCatchExceptions();
+        Version(1);
+    }
+
+    public override async Task HandleAsync(Request req, CancellationToken ct)
+    {
+        var caller = User.UserId();
+        if (req.RecipientId == caller)
+            ThrowError(r => r.RecipientId, "A conversation needs another user.");
+
+        await using (var session = store.QuerySession())
+        {
+            if (await getProfile(session, new GetProfileParameters(req.RecipientId), ct) is GetProfileResult.NotFound)
+            {
+                await Send.NotFoundAsync(ct);
+                return;
+            }
+        }
+
+        var attempt = await WriteConflictRetry.RunAsync(
+            store,
+            session => startConversation(
+                session, new StartConversationParameters(caller, req.RecipientId, timeProvider.GetUtcNow()), ct),
+            ct);
+
+        switch (attempt)
+        {
+            case WriteAttempt<StartConversationResult>.Saved { Value: StartConversationResult.Started started }:
+                await Send.ResponseAsync(new Response(started.ConversationId), StatusCodes.Status201Created, ct);
+                break;
+            case WriteAttempt<StartConversationResult>.Saved { Value: var existing }:
+                await Send.OkAsync(new Response(existing.ConversationId), ct);
+                break;
+            default:
+                await Send.ResultAsync(TypedResults.Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Conflict",
+                    detail: "The conversation could not be saved. Try again."));
+                break;
+        }
+    }
+}

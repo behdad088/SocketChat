@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Authentication;
 
@@ -9,14 +10,17 @@ public class AuthenticationTests(ChatApiFixture fixture)
 {
     private const string UserId = "test-user-1";
 
-    private static string ConversationPath => $"/v1/chat/conversation/{Guid.NewGuid()}";
+    private const string ConversationsPath = "/v1/chat/conversations";
+
+    private static Task<HttpResponseMessage> StartConversationAsync(HttpClient client, string path = ConversationsPath) =>
+        client.PostAsJsonAsync(path, new { recipient_id = Guid.NewGuid().ToString() });
 
     [Fact]
     public async Task Endpoint_WithoutAToken_Returns401()
     {
         using var client = fixture.CreateClient();
 
-        (await client.GetAsync(ConversationPath)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await StartConversationAsync(client)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
@@ -24,8 +28,8 @@ public class AuthenticationTests(ChatApiFixture fixture)
     {
         using var client = fixture.CreateClient(TestTokens.Create(UserId));
 
-        // The conversation endpoint is still a stub that answers 404.
-        (await client.GetAsync(ConversationPath)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        // A recipient without a profile is 404, so a 404 means the request got past authorization.
+        (await StartConversationAsync(client)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -33,7 +37,7 @@ public class AuthenticationTests(ChatApiFixture fixture)
     {
         using var client = fixture.CreateClient(TestTokens.Create(UserId, scopes: ["openid"]));
 
-        (await client.GetAsync(ConversationPath)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await StartConversationAsync(client)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -41,7 +45,7 @@ public class AuthenticationTests(ChatApiFixture fixture)
     {
         using var client = fixture.CreateClient(TestTokens.Create(UserId, permissions: [ChatPermissions.Write]));
 
-        (await client.GetAsync(ConversationPath)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await StartConversationAsync(client)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -49,7 +53,7 @@ public class AuthenticationTests(ChatApiFixture fixture)
     {
         using var client = fixture.CreateClient(TestTokens.Create(UserId, audience: "identity"));
 
-        (await client.GetAsync(ConversationPath)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await StartConversationAsync(client)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
@@ -57,7 +61,7 @@ public class AuthenticationTests(ChatApiFixture fixture)
     {
         using var client = fixture.CreateClient(TestTokens.Create(UserId, issuer: "https://other.test"));
 
-        (await client.GetAsync(ConversationPath)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await StartConversationAsync(client)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
@@ -66,7 +70,7 @@ public class AuthenticationTests(ChatApiFixture fixture)
         // Ten minutes ago is past JwtBearer's default five-minute clock skew.
         using var client = fixture.CreateClient(TestTokens.Create(UserId, expires: DateTime.UtcNow.AddMinutes(-10)));
 
-        (await client.GetAsync(ConversationPath)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await StartConversationAsync(client)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
@@ -74,7 +78,7 @@ public class AuthenticationTests(ChatApiFixture fixture)
     {
         using var client = fixture.CreateClient();
 
-        (await client.GetAsync($"{ConversationPath}?access_token={TestTokens.Create(UserId)}"))
+        (await StartConversationAsync(client, $"{ConversationsPath}?access_token={TestTokens.Create(UserId)}"))
             .StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 }
