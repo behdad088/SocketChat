@@ -14,6 +14,8 @@ public abstract record EditMessageResult
     public record NotAllowed : EditMessageResult;
 
     public record Deleted : EditMessageResult;
+
+    public record Expired : EditMessageResult;
 }
 
 public delegate Task<EditMessageResult> EditMessage(
@@ -35,6 +37,8 @@ public class EditMessageCommand
             return new EditMessageResult.NotAllowed();
         if (message.IsDeleted)
             return new EditMessageResult.Deleted();
+        if (!MessageEditWindow.IsOpen(message.CreatedAt, parameters.EditedAt))
+            return new EditMessageResult.Expired();
 
         // Two writers that loaded the same version insert the same snapshot id, so the second
         // SaveChangesAsync fails with DocumentAlreadyExistsException and the caller retries.

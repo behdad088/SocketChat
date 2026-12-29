@@ -15,6 +15,8 @@ public abstract record DeleteMessageResult
     public record NotFound : DeleteMessageResult;
 
     public record NotAllowed : DeleteMessageResult;
+
+    public record Expired : DeleteMessageResult;
 }
 
 public delegate Task<DeleteMessageResult> DeleteMessage(
@@ -36,6 +38,8 @@ public class DeleteMessageCommand
             return new DeleteMessageResult.NotAllowed();
         if (message.IsDeleted)
             return new DeleteMessageResult.Ignored();
+        if (!MessageEditWindow.IsOpen(message.CreatedAt, parameters.DeletedAt))
+            return new DeleteMessageResult.Expired();
 
         session.Insert(MessageRevisions.Snapshot(message));
         session.Store(message with

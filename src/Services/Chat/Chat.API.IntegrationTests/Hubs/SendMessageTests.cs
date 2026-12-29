@@ -289,42 +289,10 @@ public class SendMessageTests(ChatApiFixture fixture)
         return json.RootElement.GetProperty("message_id").GetString()!;
     }
 
-    private async Task<ChatConnections> ChatAsync()
-    {
-        var sender = await fixture.Seed.ProfileAsync();
-        var recipient = await fixture.Seed.ProfileAsync();
-        var conversationId = await fixture.Seed.ConversationAsync(sender, recipient);
-        return new ChatConnections(
-            sender, recipient, conversationId, await ConnectAsync(sender), await ConnectAsync(recipient));
-    }
+    private Task<HubChat> ChatAsync() => fixture.ChatAsync();
 
-    private async Task<HubConnection> ConnectAsync(string userId)
-    {
-        var connection = await fixture.ConnectAsync(fixture.Factory, TestTokens.Create(userId));
-        await fixture.WaitForUserSubscribersAsync(userId, hosts: 1);
-        return connection;
-    }
+    private Task<HubConnection> ConnectAsync(string userId) => fixture.ConnectUserAsync(userId);
 
-    private static Task<ChatMessageNotification> Receive(HubConnection connection)
-    {
-        var received = new TaskCompletionSource<ChatMessageNotification>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        connection.On<ChatMessageNotification>(
-            nameof(IChatClient.MessageReceived), notification => received.TrySetResult(notification));
-        return received.Task;
-    }
-
-    private sealed record ChatConnections(
-        string Sender,
-        string Recipient,
-        string ConversationId,
-        HubConnection SenderConnection,
-        HubConnection RecipientConnection) : IAsyncDisposable
-    {
-        public async ValueTask DisposeAsync()
-        {
-            await SenderConnection.DisposeAsync();
-            await RecipientConnection.DisposeAsync();
-        }
-    }
+    private static Task<ChatMessageNotification> Receive(HubConnection connection) =>
+        connection.Receive<ChatMessageNotification>(nameof(IChatClient.MessageReceived));
 }

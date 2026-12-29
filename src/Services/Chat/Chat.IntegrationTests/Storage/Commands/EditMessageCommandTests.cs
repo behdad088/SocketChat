@@ -9,7 +9,7 @@ namespace Chat.IntegrationTests.Storage.Commands;
 [Collection(StorageCollection.Name)]
 public class EditMessageCommandTests(PostgresFixture fixture)
 {
-    private static readonly DateTimeOffset EditedAt = Start.AddHours(1);
+    private static readonly DateTimeOffset EditedAt = Start.AddMinutes(10);
 
     [Fact]
     public async Task Edit_ChangesTheContentAndKeepsThePreviousVersion()
@@ -170,11 +170,58 @@ public class EditMessageCommandTests(PostgresFixture fixture)
         }
     }
 
-    private async Task<EditMessageResult> EditAsync(string messageId, string editorId, string content)
+    [Fact]
+    public async Task Edit_AtExactlyFifteenMinutes_IsApplied()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var messageId = MessageIdAt(1);
+        await fixture.PersistAsync(chat, chat.UserId, messageId);
+
+        var result = await EditAsync(messageId, chat.UserId, "test edited", Start.AddMinutes(16));
+
+        result.ShouldBeOfType<EditMessageResult.Applied>();
+    }
+
+    [Fact]
+    public async Task Edit_AfterFifteenMinutes_IsExpired()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var messageId = MessageIdAt(1);
+        await fixture.PersistAsync(chat, chat.UserId, messageId);
+
+        var result = await EditAsync(messageId, chat.UserId, "test edited", Start.AddMinutes(16).AddMilliseconds(1));
+
+        result.ShouldBeOfType<EditMessageResult.Expired>();
+        var message = (await fixture.LoadAsync<MessageDocument>(messageId))!;
+        message.Content.ShouldBe("test");
+        message.Version.ShouldBe(1);
+        (await fixture.LoadAsync<MessageVersionDocument>(MessageVersionDocument.CreateId(messageId, 1))).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Edit_OfADeletedMessage_AfterTheWindow_IsDeleted()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var messageId = MessageIdAt(1);
+        await fixture.PersistAsync(chat, chat.UserId, messageId);
+        await using (var session = fixture.Store.LightweightSession())
+        {
+            await new DeleteMessageCommand().Execute(
+                session, new DeleteMessageParameters(messageId, chat.UserId, EditedAt), CancellationToken.None);
+            await session.SaveChangesAsync();
+        }
+
+        var result = await EditAsync(messageId, chat.UserId, "test edited", Start.AddHours(1));
+
+        result.ShouldBeOfType<EditMessageResult.Deleted>();
+    }
+
+    private async Task<EditMessageResult> EditAsync(
+        string messageId, string editorId, string content, DateTimeOffset? editedAt = null)
     {
         await using var session = fixture.Store.LightweightSession();
         var result = await new EditMessageCommand().Execute(
-            session, new EditMessageParameters(messageId, editorId, content, EditedAt), CancellationToken.None);
+            session, new EditMessageParameters(messageId, editorId, content, editedAt ?? EditedAt), CancellationToken.None);
         await session.SaveChangesAsync();
         return result;
     }

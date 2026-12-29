@@ -9,7 +9,7 @@ namespace Chat.IntegrationTests.Storage.Commands;
 [Collection(StorageCollection.Name)]
 public class DeleteMessageCommandTests(PostgresFixture fixture)
 {
-    private static readonly DateTimeOffset DeletedAt = Start.AddHours(1);
+    private static readonly DateTimeOffset DeletedAt = Start.AddMinutes(10);
 
     [Fact]
     public async Task Delete_ClearsTheContentAndKeepsThePreviousVersion()
@@ -174,11 +174,52 @@ public class DeleteMessageCommandTests(PostgresFixture fixture)
         }
     }
 
-    private async Task<DeleteMessageResult> DeleteAsync(string messageId, string deleterId)
+    [Fact]
+    public async Task Delete_AtExactlyFifteenMinutes_IsApplied()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var messageId = MessageIdAt(1);
+        await fixture.PersistAsync(chat, chat.UserId, messageId);
+
+        var result = await DeleteAsync(messageId, chat.UserId, Start.AddMinutes(16));
+
+        result.ShouldBeOfType<DeleteMessageResult.Applied>();
+    }
+
+    [Fact]
+    public async Task Delete_AfterFifteenMinutes_IsExpired()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var messageId = MessageIdAt(1);
+        await fixture.PersistAsync(chat, chat.UserId, messageId);
+
+        var result = await DeleteAsync(messageId, chat.UserId, Start.AddMinutes(16).AddMilliseconds(1));
+
+        result.ShouldBeOfType<DeleteMessageResult.Expired>();
+        var message = (await fixture.LoadAsync<MessageDocument>(messageId))!;
+        message.IsDeleted.ShouldBeFalse();
+        message.Content.ShouldBe("test");
+    }
+
+    [Fact]
+    public async Task Delete_OfADeletedMessage_AfterTheWindow_IsIgnored()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var messageId = MessageIdAt(1);
+        await fixture.PersistAsync(chat, chat.UserId, messageId);
+        await DeleteAsync(messageId, chat.UserId);
+
+        var result = await DeleteAsync(messageId, chat.UserId, Start.AddHours(1));
+
+        result.ShouldBeOfType<DeleteMessageResult.Ignored>();
+    }
+
+    private async Task<DeleteMessageResult> DeleteAsync(
+        string messageId, string deleterId, DateTimeOffset? deletedAt = null)
     {
         await using var session = fixture.Store.LightweightSession();
         var result = await new DeleteMessageCommand().Execute(
-            session, new DeleteMessageParameters(messageId, deleterId, DeletedAt), CancellationToken.None);
+            session, new DeleteMessageParameters(messageId, deleterId, deletedAt ?? DeletedAt), CancellationToken.None);
         await session.SaveChangesAsync();
         return result;
     }

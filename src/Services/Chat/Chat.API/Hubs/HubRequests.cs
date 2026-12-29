@@ -7,6 +7,10 @@ public sealed record SendMessageRequest(string ConversationId, string Content, s
 
 public sealed record SendMessageResult(string MessageId, DateTimeOffset CreatedAt);
 
+public sealed record EditMessageRequest(string ConversationId, string MessageId, string Content);
+
+public sealed record DeleteMessageRequest(string ConversationId, string MessageId);
+
 public static class ChatHubValidation
 {
     public const int MaxContentLength = 4000;
@@ -24,5 +28,24 @@ public sealed class SendMessageRequestValidator : AbstractValidator<SendMessageR
         RuleFor(request => request.Content).MustBeMessageContent();
         RuleFor(request => request.RepliedTo).MustBeUppercaseUlid().When(request => request.RepliedTo is not null);
         RuleFor(request => request.CorrelationId).NotNull().Matches("^[A-Za-z0-9_-]{1,64}$");
+    }
+}
+
+public sealed class EditMessageRequestValidator : AbstractValidator<EditMessageRequest>
+{
+    public EditMessageRequestValidator()
+    {
+        RuleFor(request => request.ConversationId).MustBeUppercaseUlid();
+        RuleFor(request => request.MessageId).MustBeUppercaseUlid();
+        RuleFor(request => request.Content).MustBeMessageContent();
+    }
+}
+
+public sealed class DeleteMessageRequestValidator : AbstractValidator<DeleteMessageRequest>
+{
+    public DeleteMessageRequestValidator()
+    {
+        RuleFor(request => request.ConversationId).MustBeUppercaseUlid();
+        RuleFor(request => request.MessageId).MustBeUppercaseUlid();
     }
 }

@@ -9,7 +9,7 @@ namespace Chat.IntegrationTests.Storage.Commands;
 public class RemoveReactionCommandTests(PostgresFixture fixture)
 {
     private static readonly DateTimeOffset ReactedAt = Start.AddHours(1);
-    private static readonly DateTimeOffset DeletedAt = Start.AddHours(2);
+    private static readonly DateTimeOffset DeletedAt = Start.AddMinutes(10);
 
     [Fact]
     public async Task Remove_ClearsTheUsersReactionWithANewRevision()

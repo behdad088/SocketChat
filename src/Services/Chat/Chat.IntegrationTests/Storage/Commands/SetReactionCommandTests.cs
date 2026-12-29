@@ -9,7 +9,7 @@ namespace Chat.IntegrationTests.Storage.Commands;
 [Collection(StorageCollection.Name)]
 public class SetReactionCommandTests(PostgresFixture fixture)
 {
-    private static readonly DateTimeOffset ReactedAt = Start.AddHours(1);
+    private static readonly DateTimeOffset ReactedAt = Start.AddMinutes(10);
 
     [Fact]
     public async Task Set_AddsTheReactionWithANewRevisionAndTheSameVersion()
