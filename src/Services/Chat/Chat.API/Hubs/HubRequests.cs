@@ -1,3 +1,4 @@
+using System.Globalization;
 using Chat.Api.Features;
 using FluentValidation;
 
@@ -10,6 +11,10 @@ public sealed record SendMessageResult(string MessageId, DateTimeOffset CreatedA
 public sealed record EditMessageRequest(string ConversationId, string MessageId, string Content);
 
 public sealed record DeleteMessageRequest(string ConversationId, string MessageId);
+
+public sealed record SetReactionRequest(string ConversationId, string MessageId, string Emoji);
+
+public sealed record RemoveReactionRequest(string ConversationId, string MessageId);
 
 public static class ChatHubValidation
 {
@@ -44,6 +49,27 @@ public sealed class EditMessageRequestValidator : AbstractValidator<EditMessageR
 public sealed class DeleteMessageRequestValidator : AbstractValidator<DeleteMessageRequest>
 {
     public DeleteMessageRequestValidator()
+    {
+        RuleFor(request => request.ConversationId).MustBeUppercaseUlid();
+        RuleFor(request => request.MessageId).MustBeUppercaseUlid();
+    }
+}
+
+public sealed class SetReactionRequestValidator : AbstractValidator<SetReactionRequest>
+{
+    public SetReactionRequestValidator()
+    {
+        RuleFor(request => request.ConversationId).MustBeUppercaseUlid();
+        RuleFor(request => request.MessageId).MustBeUppercaseUlid();
+        RuleFor(request => request.Emoji)
+            .Must(emoji => emoji is not null && new StringInfo(emoji).LengthInTextElements == 1)
+            .WithMessage("Emoji must be exactly one character.");
+    }
+}
+
+public sealed class RemoveReactionRequestValidator : AbstractValidator<RemoveReactionRequest>
+{
+    public RemoveReactionRequestValidator()
     {
         RuleFor(request => request.ConversationId).MustBeUppercaseUlid();
         RuleFor(request => request.MessageId).MustBeUppercaseUlid();

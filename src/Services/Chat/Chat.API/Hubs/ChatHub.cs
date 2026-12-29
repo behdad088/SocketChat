@@ -13,6 +13,8 @@ public sealed partial class ChatHub(
     TimeProvider timeProvider,
     Chat.Storage.Commands.EditMessage editMessage,
     Chat.Storage.Commands.DeleteMessage deleteMessage,
+    Chat.Storage.Commands.SetReaction setReaction,
+    Chat.Storage.Commands.RemoveReaction removeReaction,
     ILogger<ChatHub> logger) : Hub<IChatClient>
 {
     public const string Path = "/hubs/chat";
