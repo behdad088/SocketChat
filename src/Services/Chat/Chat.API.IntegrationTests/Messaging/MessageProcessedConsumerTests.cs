@@ -1,7 +1,9 @@
 using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Hubs;
+using Chat.Api.Redis;
 using Chat.Messaging;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Chat.API.IntegrationTests.Messaging;
 
@@ -25,7 +27,9 @@ public class MessageProcessedConsumerTests(ChatApiFixture fixture)
         ["persisted with a reason"] = (ProcessedType, sender => Event(sender, reason: "not_found")),
         ["rejected with an unknown reason"] =
             (ProcessedType, sender => Event(sender, recipient: null, status: "rejected", reason: "unknown")),
-        ["empty message id"] = (ProcessedType, sender => Event(sender, messageId: ""))
+        ["empty message id"] = (ProcessedType, sender => Event(sender, messageId: "")),
+        ["failed without a recipient"] = (ProcessedType, sender => Event(sender, recipient: null, status: "failed")),
+        ["failed with a reason"] = (ProcessedType, sender => Event(sender, status: "failed", reason: "not_found"))
     };
 
     public static IEnumerable<object[]> InvalidEventNames => InvalidEvents.Keys.Select(name => new object[] { name });
@@ -80,6 +84,83 @@ public class MessageProcessedConsumerTests(ChatApiFixture fixture)
         otherReceived.IsCompleted.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task Persisted_RemovesThePendingEntry()
+    {
+        var sender = NewUserId();
+        await using var senderConnection = await ConnectAsync(sender);
+        var senderReceived = Receive(senderConnection);
+        var pending = await AddPendingAsync(sender);
+
+        await fixture.Broker.PublishAsync(Exchange, ProcessedType,
+            Event(sender, messageId: pending.MessageId, conversationId: pending.ConversationId));
+
+        await senderReceived.WaitAsync(ReceiveTimeout);
+        (await Cache.IsPendingAsync(pending.ConversationId, pending.MessageId)).ShouldBeFalse();
+        (await Cache.ListAsync(pending.ConversationId)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Rejected_RemovesThePendingEntry()
+    {
+        var sender = NewUserId();
+        await using var senderConnection = await ConnectAsync(sender);
+        var senderReceived = Receive(senderConnection);
+        var pending = await AddPendingAsync(sender);
+
+        await fixture.Broker.PublishAsync(Exchange, ProcessedType,
+            Event(sender, recipient: null, status: "rejected", reason: "not_found", messageId: pending.MessageId,
+                conversationId: pending.ConversationId));
+
+        await senderReceived.WaitAsync(ReceiveTimeout);
+        (await Cache.IsPendingAsync(pending.ConversationId, pending.MessageId)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Failed_RemovesThePendingEntryAndReachesBothParticipants()
+    {
+        var (sender, recipient, bystander) = (NewUserId(), NewUserId(), NewUserId());
+        await using var senderConnection = await ConnectAsync(sender);
+        await using var recipientConnection = await ConnectAsync(recipient);
+        await using var bystanderConnection = await ConnectAsync(bystander);
+        var senderReceived = Receive(senderConnection);
+        var recipientReceived = Receive(recipientConnection);
+        var bystanderReceived = Receive(bystanderConnection);
+        var pending = await AddPendingAsync(sender);
+
+        await fixture.Broker.PublishAsync(Exchange, ProcessedType,
+            Event(sender, recipient, status: "failed", messageId: pending.MessageId,
+                conversationId: pending.ConversationId));
+
+        var expected = new MessageProcessedNotification(pending.MessageId, pending.ConversationId, "failed", null);
+        (await senderReceived.WaitAsync(ReceiveTimeout)).ShouldBe(expected);
+        (await recipientReceived.WaitAsync(ReceiveTimeout)).ShouldBe(expected);
+        (await Cache.IsPendingAsync(pending.ConversationId, pending.MessageId)).ShouldBeFalse();
+        await Task.Delay(SilenceWindow);
+        bystanderReceived.IsCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Persisted_WhenTheCacheFails_StillNotifies()
+    {
+        var (sender, recipient) = (NewUserId(), NewUserId());
+        await using var senderConnection = await ConnectAsync(sender);
+        await using var recipientConnection = await ConnectAsync(recipient);
+        var senderReceived = ReceiveAll(senderConnection);
+        var recipientReceived = ReceiveAll(recipientConnection);
+        var conversationId = Ulid.NewUlid().ToString();
+        fixture.Faults.FailPendingCache(conversationId);
+
+        await fixture.Broker.PublishAsync(Exchange, ProcessedType,
+            Event(sender, recipient, conversationId: conversationId));
+
+        await senderReceived.First.WaitAsync(ReceiveTimeout);
+        await recipientReceived.First.WaitAsync(ReceiveTimeout);
+        await Task.Delay(SilenceWindow);
+        senderReceived.All.Count.ShouldBe(1);
+        recipientReceived.All.Count.ShouldBe(1);
+    }
+
     [Theory]
     [MemberData(nameof(InvalidEventNames))]
     public async Task InvalidMessageProcessed_IsMovedToTheErrorQueueWithoutRetries(string invalidEvent)
@@ -106,6 +187,30 @@ public class MessageProcessedConsumerTests(ChatApiFixture fixture)
         var messageId = await fixture.Broker.PublishBodyAsync(Exchange, "not json");
 
         (await fixture.Broker.WaitForErrorQueueAsync(Queue, messageId)).ShouldNotBeNull();
+    }
+
+    private IPendingMessageCache Cache => fixture.Factory.Services.GetRequiredService<IPendingMessageCache>();
+
+    private async Task<MessageCreatedEvent> AddPendingAsync(string sender)
+    {
+        var message = new MessageCreatedEvent(Ulid.NewUlid().ToString(), Ulid.NewUlid().ToString(), sender,
+            "test-user-recipient", "test", null, DateTimeOffset.UtcNow);
+        await Cache.AddAsync(message);
+        (await Cache.IsPendingAsync(message.ConversationId, message.MessageId)).ShouldBeTrue();
+        return message;
+    }
+
+    private static (Task First, List<MessageProcessedNotification> All) ReceiveAll(HubConnection connection)
+    {
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var all = new List<MessageProcessedNotification>();
+        connection.On<MessageProcessedNotification>(nameof(IChatClient.MessageProcessed), notification =>
+        {
+            lock (all)
+                all.Add(notification);
+            first.TrySetResult();
+        });
+        return (first.Task, all);
     }
 
     private static string NewUserId() => $"test-user-{Guid.NewGuid()}";

@@ -11,10 +11,11 @@ public sealed class MessageProcessedEventValidator : AbstractValidator<MessagePr
         RuleFor(e => e.ConversationId).NotEmpty();
         RuleFor(e => e.SenderId).NotEmpty();
         RuleFor(e => e.Status)
-            .Must(status => status is MessageProcessedStatus.Persisted or MessageProcessedStatus.Rejected)
-            .WithMessage("'{PropertyName}' must be persisted or rejected.");
+            .Must(status => status is MessageProcessedStatus.Persisted or MessageProcessedStatus.Rejected
+                or MessageProcessedStatus.Failed)
+            .WithMessage("'{PropertyName}' must be persisted, rejected or failed.");
 
-        When(e => e.Status == MessageProcessedStatus.Persisted, () =>
+        When(e => e.Status is MessageProcessedStatus.Persisted or MessageProcessedStatus.Failed, () =>
         {
             RuleFor(e => e.RecipientId).NotEmpty();
             RuleFor(e => e.Reason).Null();

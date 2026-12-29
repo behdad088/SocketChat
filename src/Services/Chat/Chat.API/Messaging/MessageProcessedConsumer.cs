@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Chat.Api.Hubs;
+using Chat.Api.Redis;
 using Chat.Messaging;
 using FluentValidation;
 using MassTransit;
@@ -11,6 +12,7 @@ namespace Chat.Api.Messaging;
 public sealed class MessageProcessedConsumer(
     IHubContext<ChatHub, IChatClient> hub,
     IValidator<MessageProcessedEvent> validator,
+    IPendingMessageCache pendingCache,
     Telemetry telemetry,
     ILogger<MessageProcessedConsumer> logger) : IConsumer<CloudEvent<MessageProcessedEvent>>
 {
@@ -41,6 +43,15 @@ public sealed class MessageProcessedConsumer(
         var @event = cloudEvent.Data
                      ?? throw new ValidationException($"CloudEvent {cloudEvent.Id} has no data.");
         await validator.ValidateAndThrowAsync(@event, ct);
+
+        try
+        {
+            await pendingCache.RemoveAsync(@event.ConversationId, @event.MessageId);
+        }
+        catch (PendingCacheUnavailableException exception)
+        {
+            logger.LogWarning(exception, "Could not remove pending message {MessageId}", @event.MessageId);
+        }
 
         var clients = @event.RecipientId is null
             ? hub.Clients.User(@event.SenderId)

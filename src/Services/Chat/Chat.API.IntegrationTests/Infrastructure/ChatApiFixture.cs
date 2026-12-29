@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Chat.Api.Hubs;
+using Chat.Api.Redis;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -47,6 +48,8 @@ public class ChatApiFixture : IAsyncLifetime
 
     public ChatSeed Seed { get; private set; } = null!;
 
+    public ChatFaults Faults { get; } = new();
+
     public async Task InitializeAsync()
     {
         await Task.WhenAll(_postgres.StartAsync(), _redis.StartAsync(), _rabbitMq.StartAsync());
@@ -70,13 +73,17 @@ public class ChatApiFixture : IAsyncLifetime
     public WebApplicationFactory<Chat.Api.Program> CreateHost() =>
         new WebApplicationFactory<Chat.Api.Program>().WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
+            {
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
                 {
                     var configuration = new OpenIdConnectConfiguration { Issuer = TestTokens.Issuer };
                     configuration.SigningKeys.Add(TestTokens.SigningKey);
                     options.ConfigurationManager =
                         new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration);
-                })));
+                });
+                services.AddSingleton<IPendingMessageCache>(provider => new FaultyPendingMessageCache(
+                    ActivatorUtilities.CreateInstance<PendingMessageCache>(provider), Faults));
+            }));
 
     public async Task<HubConnection> ConnectAsync(WebApplicationFactory<Chat.Api.Program> host, string? token)
     {
