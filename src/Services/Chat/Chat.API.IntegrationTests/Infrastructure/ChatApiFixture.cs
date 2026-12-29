@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Chat.Api.Hubs;
 using Chat.Api.Redis;
+using Chat.Messaging;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -83,6 +84,8 @@ public class ChatApiFixture : IAsyncLifetime
                 });
                 services.AddSingleton<IPendingMessageCache>(provider => new FaultyPendingMessageCache(
                     ActivatorUtilities.CreateInstance<PendingMessageCache>(provider), Faults));
+                services.AddSingleton<IChatEventPublisher>(provider => new FaultyChatEventPublisher(
+                    ActivatorUtilities.CreateInstance<ChatEventPublisher>(provider, "urn:socketchat:chat-api"), Faults));
             }));
 
     public async Task<HubConnection> ConnectAsync(WebApplicationFactory<Chat.Api.Program> host, string? token)

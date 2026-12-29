@@ -5,4 +5,6 @@ public interface IChatClient
     Task MessageProcessed(MessageProcessedNotification notification);
 
     Task ChannelUpdated(ChannelUpdatedNotification notification);
+
+    Task MessageReceived(ChatMessageNotification notification);
 }
