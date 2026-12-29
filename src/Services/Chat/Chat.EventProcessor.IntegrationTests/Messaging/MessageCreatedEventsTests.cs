@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Chat.EventProcessor.IntegrationTests.Infrastructure;
+using Chat.EventProcessor.Messaging;
 using static Chat.EventProcessor.IntegrationTests.Infrastructure.IdentityEventPublisher;
 
 namespace Chat.EventProcessor.IntegrationTests.Messaging;
@@ -67,11 +68,11 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
     }
 
     [Fact]
-    public async Task MessageCreated_ForAnUnknownConversation_PublishesRejectedNotFound()
+    public async Task MessageCreated_ForAnUnknownConversation_PublishesRejectedNotFoundWithTheRecipient()
     {
         var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
-        var message = MessageData.New(
-            Ulid.NewUlid().ToString(), Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        var recipientId = Guid.NewGuid().ToString();
+        var message = MessageData.New(Ulid.NewUlid().ToString(), Guid.NewGuid().ToString(), recipientId);
 
         await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
 
@@ -80,11 +81,11 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
         data.GetProperty("message_id").GetString().ShouldBe(message.MessageId);
         data.GetProperty("status").GetString().ShouldBe("rejected");
         data.GetProperty("reason").GetString().ShouldBe("not_found");
-        data.GetProperty("recipient_id").ValueKind.ShouldBe(JsonValueKind.Null);
+        data.GetProperty("recipient_id").GetString().ShouldBe(recipientId);
     }
 
     [Fact]
-    public async Task MessageCreated_FromANonParticipant_PublishesRejectedNotAllowed()
+    public async Task MessageCreated_FromANonParticipant_PublishesRejectedNotAllowedWithTheRecipient()
     {
         var chat = await fixture.StartConversationAsync();
         var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
@@ -96,7 +97,7 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
         var data = json.ShouldNotBeNull().RootElement.GetProperty("data");
         data.GetProperty("status").GetString().ShouldBe("rejected");
         data.GetProperty("reason").GetString().ShouldBe("not_allowed");
-        data.GetProperty("recipient_id").ValueKind.ShouldBe(JsonValueKind.Null);
+        data.GetProperty("recipient_id").GetString().ShouldBe(chat.PeerId);
         (await fixture.LoadMessageAsync(message.MessageId)).ShouldBeNull();
     }
 
@@ -125,6 +126,39 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
 
         await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
 
+        (await ReadStatusAsync(processed)).ShouldBe(("persisted", message.MessageId));
+        await Task.Delay(SilenceWindow);
+        (await fixture.Identity.CountMessagesAsync(processed)).ShouldBe(0u);
+    }
+
+    [Fact]
+    public async Task MessageCreated_WhenOnlyTheLastAttemptSucceeds_PublishesOnlyPersisted()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId);
+        // The first delivery plus RetryLimit retries: failing RetryLimit times leaves only the last attempt.
+        fixture.PersistFaults.FailTimes(message.MessageId, MessageCreatedConsumer.RetryLimit);
+
+        await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        (await ReadStatusAsync(processed)).ShouldBe(("persisted", message.MessageId));
+        await Task.Delay(SilenceWindow);
+        (await fixture.Identity.CountMessagesAsync(processed)).ShouldBe(0u);
+    }
+
+    [Fact]
+    public async Task MessageCreated_SavedButPersistedNeverPublished_PublishesPersistedOnTheLastAttempt()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId);
+        // The first delivery plus RetryLimit retries each save and then fail to publish persisted.
+        fixture.PublishFaults.FailPersistedTimes(message.MessageId, MessageCreatedConsumer.RetryLimit + 1);
+
+        var cloudEventId = await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        (await fixture.Identity.WaitForErrorQueueAsync(Queue, cloudEventId)).ShouldNotBeNull();
         (await ReadStatusAsync(processed)).ShouldBe(("persisted", message.MessageId));
         await Task.Delay(SilenceWindow);
         (await fixture.Identity.CountMessagesAsync(processed)).ShouldBe(0u);

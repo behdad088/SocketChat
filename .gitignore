@@ -406,3 +406,6 @@ src/Services/Identity/Identity.API/keys/
 k8s/base/00-core/certs/*.pfx
 k8s/base/00-core/certs/*.crt
 k8s/base/00-core/certs/*.key
+
+# macOS Finder metadata
+.DS_Store

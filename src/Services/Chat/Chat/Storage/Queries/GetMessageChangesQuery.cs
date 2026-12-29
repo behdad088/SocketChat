@@ -87,6 +87,9 @@ public class GetMessageChangesQuery
         if (!Ulid.TryParse(checkpoint, out var ulid) || ulid.ToString() != checkpoint)
             throw new ArgumentException("Checkpoints must be uppercase ULIDs.", nameof(checkpoint));
 
-        return Ulid.NewUlid(ulid.Time - SafetyWindow, new byte[10]).ToString();
+        // Ulid keeps only the low 48 bits of a time before 1970, which turns it into one near the maximum.
+        var since = ulid.Time - SafetyWindow;
+        return Ulid.NewUlid(since < DateTimeOffset.UnixEpoch ? DateTimeOffset.UnixEpoch : since, new byte[10])
+            .ToString();
     }
 }

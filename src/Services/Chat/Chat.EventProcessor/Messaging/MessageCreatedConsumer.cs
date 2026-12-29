@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Chat.Messaging;
 using Chat.Storage.Commands;
+using Chat.Storage.Documents;
 using FluentValidation;
 using Marten;
 using MassTransit;
@@ -9,6 +10,7 @@ using Shared.OpenTelemetry;
 namespace Chat.EventProcessor.Messaging;
 
 public sealed class MessageCreatedConsumer(
+    IDocumentStore store,
     IDocumentSession session,
     PersistMessage persistMessage,
     IValidator<MessageCreatedEvent> validator,
@@ -34,8 +36,9 @@ public sealed class MessageCreatedConsumer(
         {
             activity?.SetStatus(ActivityStatusCode.Error, exception.Message);
             activity?.AddException(exception);
+            // GetRetryAttempt() is 0 on the first delivery and counts retries, so RetryLimit is the last attempt.
             if (exception is not ValidationException && context.GetRetryAttempt() == RetryLimit)
-                await TryPublishFailedAsync(cloudEvent.Data!);
+                await TryPublishLastAttemptAsync(cloudEvent.Data!);
             throw;
         }
     }
@@ -61,11 +64,11 @@ public sealed class MessageCreatedConsumer(
         var processed = result switch
         {
             PersistMessageResult.Persisted or PersistMessageResult.Duplicate =>
-                Processed(@event, @event.RecipientId, MessageProcessedStatus.Persisted, null),
+                Processed(@event, MessageProcessedStatus.Persisted, null),
             PersistMessageResult.NotFound =>
-                Processed(@event, null, MessageProcessedStatus.Rejected, MessageRejectionReason.NotFound),
+                Processed(@event, MessageProcessedStatus.Rejected, MessageRejectionReason.NotFound),
             PersistMessageResult.NotAllowed =>
-                Processed(@event, null, MessageProcessedStatus.Rejected, MessageRejectionReason.NotAllowed),
+                Processed(@event, MessageProcessedStatus.Rejected, MessageRejectionReason.NotAllowed),
             _ => throw new InvalidOperationException($"Unexpected result {result}.")
         };
         await publisher.PublishAsync(processed, ct);
@@ -78,21 +81,37 @@ public sealed class MessageCreatedConsumer(
             cloudEvent.Id);
     }
 
-    private async Task TryPublishFailedAsync(MessageCreatedEvent @event)
+    private async Task TryPublishLastAttemptAsync(MessageCreatedEvent @event)
     {
+        var status = await IsSavedAsync(@event.MessageId)
+            ? MessageProcessedStatus.Persisted
+            : MessageProcessedStatus.Failed;
         try
         {
-            await publisher.PublishAsync(
-                Processed(@event, @event.RecipientId, MessageProcessedStatus.Failed, null), CancellationToken.None);
+            await publisher.PublishAsync(Processed(@event, status, null), CancellationToken.None);
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "Could not publish failed for message {MessageId}", @event.MessageId);
+            logger.LogError(exception, "Could not publish {Status} for message {MessageId}", status, @event.MessageId);
         }
     }
 
-    private MessageProcessedEvent Processed(
-        MessageCreatedEvent @event, string? recipientId, string status, string? reason) =>
-        new(@event.MessageId, @event.ConversationId, @event.SenderId, recipientId, status, reason,
+    private async Task<bool> IsSavedAsync(string messageId)
+    {
+        try
+        {
+            // A fresh session: the consumer's own may still hold the document it failed to save.
+            await using var query = store.QuerySession();
+            return await query.LoadAsync<MessageDocument>(messageId, CancellationToken.None) is not null;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Could not check whether message {MessageId} was saved", messageId);
+            return false;
+        }
+    }
+
+    private MessageProcessedEvent Processed(MessageCreatedEvent @event, string status, string? reason) =>
+        new(@event.MessageId, @event.ConversationId, @event.SenderId, @event.RecipientId, status, reason,
             timeProvider.GetUtcNow());
 }

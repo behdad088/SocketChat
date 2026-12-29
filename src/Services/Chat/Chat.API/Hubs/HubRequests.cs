@@ -19,6 +19,7 @@ public sealed record RemoveReactionRequest(string ConversationId, string Message
 public static class ChatHubValidation
 {
     public const int MaxContentLength = 4000;
+    public const int MaxEmojiLength = 32;
 
     public static IRuleBuilderOptions<T, string?> MustBeMessageContent<T>(this IRuleBuilder<T, string?> rule) =>
         rule.Must(content => !string.IsNullOrWhiteSpace(content) && content.Length <= MaxContentLength)
@@ -62,8 +63,11 @@ public sealed class SetReactionRequestValidator : AbstractValidator<SetReactionR
         RuleFor(request => request.ConversationId).MustBeUppercaseUlid();
         RuleFor(request => request.MessageId).MustBeUppercaseUlid();
         RuleFor(request => request.Emoji)
-            .Must(emoji => emoji is not null && new StringInfo(emoji).LengthInTextElements == 1)
-            .WithMessage("Emoji must be exactly one character.");
+            .Must(emoji => emoji is not null
+                           && emoji.Length <= ChatHubValidation.MaxEmojiLength
+                           && new StringInfo(emoji).LengthInTextElements == 1)
+            .WithMessage(
+                $"Emoji must be exactly one character of at most {ChatHubValidation.MaxEmojiLength} UTF-16 code units.");
     }
 }
 
