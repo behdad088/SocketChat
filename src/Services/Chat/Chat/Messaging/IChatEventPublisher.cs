@@ -1,6 +1,4 @@
-using Chat.Messaging;
-
-namespace Chat.Api.Messaging;
+namespace Chat.Messaging;
 
 public interface IChatEventPublisher
 {

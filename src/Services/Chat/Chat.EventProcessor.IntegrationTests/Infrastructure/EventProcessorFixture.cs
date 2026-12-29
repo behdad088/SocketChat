@@ -37,6 +37,8 @@ public class EventProcessorFixture : IAsyncLifetime
 
     public WriteConflicts Conflicts { get; } = new();
 
+    public PersistFaults PersistFaults { get; } = new();
+
     public async Task InitializeAsync()
     {
         await Task.WhenAll(_postgres.StartAsync(), _rabbitMq.StartAsync());
@@ -54,6 +56,9 @@ public class EventProcessorFixture : IAsyncLifetime
                 services.AddSingleton<UpsertProfile>(provider => Conflicts.Wrap(
                     provider.GetRequiredService<UpsertProfileCommand>().Execute,
                     provider.GetRequiredService<IDocumentStore>()));
+                services.AddSingleton<PersistMessage>(provider => PersistFaults.Wrap(
+                    provider.GetRequiredService<PersistMessageCommand>().Execute,
+                    provider.GetRequiredService<IDocumentStore>()));
             }));
 
         // Starts the host, which binds the queues before any test publishes.
@@ -66,6 +71,22 @@ public class EventProcessorFixture : IAsyncLifetime
     {
         await using var session = Factory.Services.GetRequiredService<IDocumentStore>().QuerySession();
         return await session.LoadAsync<ProfileDocument>(userId);
+    }
+
+    public async Task<(string ConversationId, string UserId, string PeerId)> StartConversationAsync()
+    {
+        var (userId, peerId) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        await using var session = Factory.Services.GetRequiredService<IDocumentStore>().LightweightSession();
+        var result = await new StartConversationCommand().Execute(
+            session, new StartConversationParameters(userId, peerId, DateTimeOffset.UtcNow), CancellationToken.None);
+        await session.SaveChangesAsync();
+        return (result.ConversationId, userId, peerId);
+    }
+
+    public async Task<MessageDocument?> LoadMessageAsync(string messageId)
+    {
+        await using var session = Factory.Services.GetRequiredService<IDocumentStore>().QuerySession();
+        return await session.LoadAsync<MessageDocument>(messageId);
     }
 
     public async Task DisposeAsync()
