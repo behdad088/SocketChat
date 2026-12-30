@@ -76,6 +76,13 @@ describe('sendFailed', () => {
     expect(state.outbox['corr-1']).toBeDefined()
   })
 
+  it('keeps a rate-limited send in the outbox as failed with its reason', () => {
+    const state = sendFailed(sendStarted(base, entry), 'corr-1', 'rate_limited')
+
+    expect(state.messages.C1.byId['local:corr-1']).toMatchObject({ status: 'failed', failureReason: 'rate_limited' })
+    expect(state.outbox['corr-1']).toBeDefined()
+  })
+
   it('marks the message rejected on not_allowed', () => {
     const state = sendFailed(sendStarted(base, entry), 'corr-1', 'not_allowed')
 
@@ -85,6 +92,15 @@ describe('sendFailed', () => {
 })
 
 describe('retryStarted', () => {
+  it('clears the rate-limit reason when the send is retried', () => {
+    const refused = sendFailed(sendStarted(base, entry), 'corr-1', 'rate_limited')
+
+    const state = retryStarted(refused, 'corr-1')
+
+    expect(state.messages.C1.byId['local:corr-1'].status).toBe('sending')
+    expect(state.messages.C1.byId['local:corr-1'].failureReason).toBeUndefined()
+  })
+
   it('puts a failed message back on the clock and forgets its failure', () => {
     const failed = messageProcessed(sendAccepted(sendStarted(base, entry), 'corr-1', accepted), {
       messageId: messageId(7),

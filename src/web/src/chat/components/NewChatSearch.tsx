@@ -8,11 +8,13 @@ interface NewChatSearchProps {
   onFilterChange(filter: string): void
 }
 
-type Outcome = 'working' | 'not_found' | 'self' | 'error'
+type Outcome = 'working' | 'not_found' | 'self' | 'too_many_lookups' | 'too_many_chats' | 'error'
 
 const MESSAGES: Record<Exclude<Outcome, 'working'>, string> = {
   not_found: 'No SocketChat account with that email',
   self: "That's you",
+  too_many_lookups: 'Too many lookups. Try again in a few minutes.',
+  too_many_chats: "You've started a lot of new chats today. Try again later.",
   error: "Couldn't start the chat. Try again.",
 }
 

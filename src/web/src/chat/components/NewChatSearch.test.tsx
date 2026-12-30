@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { chatApi, type ChatApi } from '../api/chatApi.ts'
+import { ChatApiError, chatApi, type ChatApi } from '../api/chatApi.ts'
 import { setChatApi, useChatStore } from '../store/chatStore.ts'
 import { channelDto } from '../../test/chatFixtures.ts'
 import NewChatSearch from './NewChatSearch.tsx'
@@ -61,6 +61,27 @@ describe('NewChatSearch', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start chat with test@test.com' }))
 
     expect(await screen.findByText("That's you")).toBeDefined()
+  })
+
+  it('says too many lookups when the lookup is refused', async () => {
+    stubApi({ findUserByEmail: vi.fn().mockRejectedValue(new ChatApiError(429)) })
+    renderSearch()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start chat with test@test.com' }))
+
+    expect(await screen.findByText('Too many lookups. Try again in a few minutes.')).toBeDefined()
+  })
+
+  it('says too many new chats when starting the chat is refused', async () => {
+    stubApi({
+      findUserByEmail: vi.fn().mockResolvedValue({ user_id: 'peer', display_name: 'Test User', username: 'test' }),
+      startConversation: vi.fn().mockRejectedValue(new ChatApiError(429)),
+    })
+    renderSearch()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start chat with test@test.com' }))
+
+    expect(await screen.findByText("You've started a lot of new chats today. Try again later.")).toBeDefined()
   })
 
   it('starts the conversation and opens it', async () => {

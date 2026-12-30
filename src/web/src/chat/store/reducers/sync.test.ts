@@ -5,7 +5,7 @@ import { MIN_ULID } from '../../ulid.ts'
 import { channelDto, messageDto, messageId, received } from '../../../test/chatFixtures.ts'
 import { channelLoaded } from './channels.ts'
 import { historyLoaded, messageReceived } from './messages.ts'
-import { sendStarted } from './outbox.ts'
+import { sendFailed, sendStarted } from './outbox.ts'
 import { checkpoints, expireOldSends, settingsUpdated, synced, unconfirmedSends } from './sync.ts'
 
 const loaded = (ids: number[], extra: Parameters<typeof messageDto>[1] = {}): ChatData =>
@@ -144,6 +144,14 @@ describe('unconfirmed sends', () => {
   it('marks a send of 10 minutes failed instead of resending it', () => {
     expect(unconfirmedSends(state, minutes(10))).toEqual([])
     expect(expireOldSends(state, minutes(10)).messages.C1.byId['local:corr-1'].status).toBe('failed')
+  })
+
+  it('does not resend a rate-limited send after a reconnect', () => {
+    const other = { ...entry, correlationId: 'corr-2', tempId: 'local:corr-2' }
+    const both = sendStarted(sendStarted(loaded([1]), entry), other)
+    const failed = sendFailed(sendFailed(both, 'corr-1', 'rate_limited'), 'corr-2', 'unavailable')
+
+    expect(unconfirmedSends(failed, minutes(1))).toEqual([other])
   })
 
   it('does not resend a send that has its id', () => {

@@ -9,6 +9,14 @@ describe('hubErrorCode', () => {
     expect(hubErrorCode(error)).toBe('not_saved_yet')
   })
 
+  it('reads rate_limited from a HubException', () => {
+    const error = new Error(
+      "An unexpected error occurred invoking 'SendMessage' on the server. HubException: rate_limited",
+    )
+    expect(hubErrorCode(error)).toBe('rate_limited')
+    expect(hubErrorText('rate_limited')).toBe("You're doing that too fast. Wait a moment.")
+  })
+
   it('returns unknown for a code it does not know', () => {
     expect(hubErrorCode(new Error('HubException: something_else'))).toBe('unknown')
   })

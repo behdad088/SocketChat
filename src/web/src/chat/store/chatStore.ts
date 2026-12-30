@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { chatApi, type ChatApi } from '../api/chatApi.ts'
+import { ChatApiError, chatApi, type ChatApi } from '../api/chatApi.ts'
 import { hubErrorCode, type ChatHub } from '../api/hubClient.ts'
 import type {
   ChannelStateDto,
@@ -54,6 +54,8 @@ export type StartChatResult =
   | { outcome: 'started'; conversationId: string }
   | { outcome: 'not_found' }
   | { outcome: 'self' }
+  | { outcome: 'too_many_lookups' }
+  | { outcome: 'too_many_chats' }
 
 export interface ChatActions {
   startSession(me: string): void
@@ -103,6 +105,17 @@ export function setChatHub(next: ChatHub | null): void {
 function connectedHub(): ChatHub {
   if (!hub) throw new Error('Invocation canceled due to the underlying connection being closed.')
   return hub
+}
+
+const TOO_MANY = Symbol('too many requests')
+
+async function refusedAs429<T>(call: () => Promise<T>): Promise<T | typeof TOO_MANY> {
+  try {
+    return await call()
+  } catch (error) {
+    if (error instanceof ChatApiError && error.status === 429) return TOO_MANY
+    throw error
+  }
 }
 
 const listsInFlight = new Set<ChatListName>()
@@ -264,11 +277,13 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     },
 
     async startChatByEmail(email) {
-      const user = await api.findUserByEmail(email.trim())
+      const user = await refusedAs429(() => api.findUserByEmail(email.trim()))
+      if (user === TOO_MANY) return { outcome: 'too_many_lookups' }
       if (!user) return { outcome: 'not_found' }
       if (user.user_id === get().me) return { outcome: 'self' }
 
-      const conversationId = await api.startConversation(user.user_id)
+      const conversationId = await refusedAs429(() => api.startConversation(user.user_id))
+      if (conversationId === TOO_MANY) return { outcome: 'too_many_chats' }
       await get().loadConversation(conversationId)
       return { outcome: 'started', conversationId }
     },
