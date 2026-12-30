@@ -60,7 +60,7 @@ public class ProfileDocumentTests(PostgresFixture fixture)
         var keys = await fixture.GetJsonKeysAsync("mt_doc_profiledocument", profile.Id);
         keys.ShouldBe(
         [
-            "Id", "Username", "Firstname", "Lastname", "DisplayName", "Email", "PhoneNumber",
+            "Id", "Username", "Firstname", "Lastname", "DisplayName", "Email", "EmailConfirmed", "PhoneNumber",
             "ProfilePicture", "IsActive", "LastOnline", "Quote", "IsDeleted", "DeletedAt", "Version"
         ], ignoreOrder: true);
     }

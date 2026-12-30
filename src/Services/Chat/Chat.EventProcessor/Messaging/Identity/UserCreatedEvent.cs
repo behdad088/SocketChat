@@ -13,7 +13,8 @@ public sealed record UserCreatedEvent(
     [property: JsonPropertyName("name")] string? Name,
     [property: JsonPropertyName("last_name")] string? LastName,
     [property: JsonPropertyName("profile_picture")] string? ProfilePicture,
-    [property: JsonPropertyName("version")] int Version) : IIdentityEvent
+    [property: JsonPropertyName("version")] int Version,
+    [property: JsonPropertyName("email_confirmed")] bool? EmailConfirmed = null) : IIdentityEvent
 {
     public static string CloudEventType => "com.socketchat.identity.user.created";
     public static string ExchangeName => "identity.user.created";
@@ -43,7 +44,8 @@ public sealed class UserCreatedHandler(UpsertProfile upsertProfile) : IIdentityE
                 @event.Name,
                 @event.LastName,
                 @event.ProfilePicture,
-                @event.Version),
+                @event.Version,
+                @event.EmailConfirmed),
             ct);
 
         return result is UpsertProfileResult.Applied;

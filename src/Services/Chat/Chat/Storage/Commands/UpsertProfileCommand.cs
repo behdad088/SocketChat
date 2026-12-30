@@ -10,7 +10,8 @@ public record UpsertProfileParameters(
     string? Firstname,
     string? Lastname,
     string? ProfilePicture,
-    int Version);
+    int Version,
+    bool? EmailConfirmed = null);
 
 public abstract record UpsertProfileResult
 {
@@ -40,6 +41,7 @@ public class UpsertProfileCommand
             Id = parameters.UserId,
             Username = parameters.Username,
             Email = parameters.Email,
+            EmailConfirmed = parameters.EmailConfirmed,
             Firstname = NullIfBlank(parameters.Firstname),
             Lastname = NullIfBlank(parameters.Lastname),
             ProfilePicture = NullIfBlank(parameters.ProfilePicture),

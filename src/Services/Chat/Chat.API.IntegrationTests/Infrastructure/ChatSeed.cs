@@ -9,12 +9,14 @@ public sealed class ChatSeed(IServiceProvider services)
 {
     private IDocumentStore Store => services.GetRequiredService<IDocumentStore>();
 
-    public async Task<string> ProfileAsync(string? firstname = null, string? lastname = null)
+    public async Task<string> ProfileAsync(
+        string? firstname = null, string? lastname = null, string? email = null, bool? emailConfirmed = true)
     {
         var userId = Guid.NewGuid().ToString();
         await WriteAsync(session => services.GetRequiredService<UpsertProfile>()(
             session,
-            new UpsertProfileParameters(userId, "test", "test@test.com", firstname, lastname, null, 1),
+            new UpsertProfileParameters(
+                userId, "test", email ?? $"test-{userId}@test.com", firstname, lastname, null, 1, emailConfirmed),
             CancellationToken.None));
         return userId;
     }

@@ -24,6 +24,8 @@ public static class DependencyInjectionExtensions
         services.AddSingleton<SetLastOnline>(sp => sp.GetRequiredService<SetLastOnlineCommand>().Execute);
         
         services.AddSingleton<GetProfileQuery>();
+        services.AddSingleton<FindProfileByEmailQuery>();
+        services.AddSingleton<FindProfileByEmail>(sp => sp.GetRequiredService<FindProfileByEmailQuery>().Execute);
         services.AddSingleton<GetProfile>(sp =>  sp.GetRequiredService<GetProfileQuery>().Execute);
         
         services.AddSingleton<GetProfilesQuery>();
