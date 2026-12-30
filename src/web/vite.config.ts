@@ -13,12 +13,20 @@ export default defineConfig(({ mode }) => {
     secure: false,
   }
 
+  // Chat.API — https://localhost:7064 in docker compose
+  const chatProxy = {
+    target: env.VITE_CHAT_PROXY_TARGET ?? 'https://localhost:7064',
+    changeOrigin: true,
+    secure: false,
+  }
+
   return {
     plugins: [react()],
     server: {
       proxy: {
         '/connect': identityProxy,
         '/api': identityProxy,
+        '/v1/chat': chatProxy,
       },
     },
   }
