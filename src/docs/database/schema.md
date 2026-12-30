@@ -16,6 +16,7 @@ NOTE: Event handling is idempotent and order-tolerant: an incoming event whose `
 | `mt_doc_messagedocument`           | `Message`        | Stores the messages sent in a conversation. |
 | `mt_doc_messageversiondocument`    | `MessageVersion` | Stores a snapshot of the message document for every content edit. |
 | `mt_doc_usersettingsdocument`      | `UserSettings`   | Per-user Chat settings. A user without a row has the defaults. |
+| `mt_doc_pushsubscriptiondocument`  | `PushSubscription` | One browser push subscription (Web Push endpoint and keys) per row. |
 
 ## schema
 `mt_doc_profiledocument`
@@ -190,6 +191,31 @@ own channel row) only while both have `ReadReceipts` on. The API returns it as `
 
 **Access patterns**
 *  **Id**: load one user's settings, or several at once with the peers of a chat list page.
+
+# Push Subscription Document
+A browser that turned on notifications in the web app. A browser profile has one push endpoint, so the endpoint is the
+identity: saving an endpoint that another user holds moves it to the caller (the browser signed into another account).
+A subscription the push service answers `404` or `410` for is deleted.
+
+## schema
+`mt_doc_pushsubscriptiondocument`
+
+| Field     | Type     | IsNullable | description                                                              |
+|-----------|----------|------------|--------------------------------------------------------------------------|
+| Id        | string   | no         | lowercase hex SHA-256 of `Endpoint`                                      |
+| UserId    | string   | no         | the user the browser is signed in as                                     |
+| Endpoint  | string   | no         | the push service URL the browser gave, `https`, at most 2,048 characters |
+| P256dh    | string   | no         | the browser's P-256 public key, base64url                                |
+| Auth      | string   | no         | the browser's auth secret, base64url                                     |
+| CreatedAt | datetime | no         | UTC timestamp of the last save                                           |
+
+**Access patterns**
+*  **Id**: save or delete one subscription by its endpoint.
+*  **UserId**: every subscription of a message's recipient.
+
+**indexes**
+*  **Id**: primary key
+*  **UserId**: secondary index.
 
 # Data Deletion (PII)
 

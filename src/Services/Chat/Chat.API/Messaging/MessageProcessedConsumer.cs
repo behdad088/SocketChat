@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Chat.Api.Hubs;
+using Chat.Api.Push;
 using Chat.Api.Redis;
 using Chat.Messaging;
 using FluentValidation;
@@ -13,6 +14,7 @@ public sealed class MessageProcessedConsumer(
     IHubContext<ChatHub, IChatClient> hub,
     IValidator<MessageProcessedEvent> validator,
     IPendingMessageCache pendingCache,
+    MessageNotifier notifier,
     Telemetry telemetry,
     ILogger<MessageProcessedConsumer> logger) : IConsumer<CloudEvent<MessageProcessedEvent>>
 {
@@ -58,6 +60,8 @@ public sealed class MessageProcessedConsumer(
             : hub.Clients.Users(@event.SenderId, @event.RecipientId);
         await clients.MessageProcessed(
             new MessageProcessedNotification(@event.MessageId, @event.ConversationId, @event.Status, @event.Reason));
+
+        await notifier.NotifyAsync(@event, ct);
 
         logger.LogInformation(
             "Notified {Status} for message {MessageId} from {CloudEventType} {CloudEventId}",

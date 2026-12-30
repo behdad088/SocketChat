@@ -41,6 +41,16 @@ public sealed class ChatSeed(IServiceProvider services)
         result.ShouldBeOfType<MarkChannelReadResult.Applied>();
     }
 
+    public async Task<string> PushSubscriptionAsync(string userId)
+    {
+        var endpoint = $"https://push.test/{Guid.NewGuid():N}";
+        await using var session = Store.LightweightSession();
+        services.GetRequiredService<SavePushSubscription>()(
+            session, new SavePushSubscriptionParameters(userId, endpoint, "p256dh", "auth", DateTimeOffset.UtcNow));
+        await session.SaveChangesAsync();
+        return endpoint;
+    }
+
     public async Task<string> ConversationAsync(string userId, string peerUserId)
     {
         var result = await WriteAsync(session => services.GetRequiredService<StartConversation>()(

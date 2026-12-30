@@ -53,6 +53,16 @@ public static class DependencyInjectionExtensions
         services.AddSingleton<GetUserSettingsQuery>();
         services.AddSingleton<GetUserSettings>(sp => sp.GetRequiredService<GetUserSettingsQuery>().Execute);
 
+        services.AddSingleton<SavePushSubscriptionCommand>();
+        services.AddSingleton<SavePushSubscription>(sp => sp.GetRequiredService<SavePushSubscriptionCommand>().Execute);
+
+        services.AddSingleton<DeletePushSubscriptionCommand>();
+        services.AddSingleton<DeletePushSubscription>(
+            sp => sp.GetRequiredService<DeletePushSubscriptionCommand>().Execute);
+
+        services.AddSingleton<ListPushSubscriptionsQuery>();
+        services.AddSingleton<ListPushSubscriptions>(sp => sp.GetRequiredService<ListPushSubscriptionsQuery>().Execute);
+
         services.AddSingleton<ListConversationPeersQuery>();
         services.AddSingleton<ListConversationPeers>(
             sp => sp.GetRequiredService<ListConversationPeersQuery>().Execute);

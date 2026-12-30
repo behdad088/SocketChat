@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Chat.Api.Hubs;
 using Chat.Api.Presence;
+using Chat.Api.Push;
 using Chat.Api.Redis;
 using Chat.Messaging;
 using Chat.Storage.Commands;
@@ -55,6 +56,8 @@ public class ChatApiFixture : IAsyncLifetime
 
     public ChatFaults Faults { get; } = new();
 
+    public RecordingWebPushSender Push { get; } = new();
+
     public async Task InitializeAsync()
     {
         await Task.WhenAll(_postgres.StartAsync(), _redis.StartAsync(), _rabbitMq.StartAsync());
@@ -81,6 +84,10 @@ public class ChatApiFixture : IAsyncLifetime
             .UseSetting("Presence:HeartbeatInterval", "00:00:00.5")
             .UseSetting("Presence:OfflineGrace", "00:00:00.3")
             .UseSetting("Presence:SweepInterval", "00:00:00.1")
+            .UseSetting("WebPush:PublicKey", TestWebPush.PublicKey)
+            .UseSetting("WebPush:PrivateKey", TestWebPush.PrivateKey)
+            .UseSetting("WebPush:Subject", TestWebPush.Subject)
+            .UseSetting("WebPush:AdditionalEndpointHosts:0", "push.test")
             .ConfigureTestServices(services =>
             {
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
@@ -92,6 +99,7 @@ public class ChatApiFixture : IAsyncLifetime
                 });
                 services.AddSingleton<IPendingMessageCache>(provider => new FaultyPendingMessageCache(
                     ActivatorUtilities.CreateInstance<PendingMessageCache>(provider), Faults));
+                services.AddSingleton<IWebPushSender>(Push);
                 services.AddSingleton<IPresenceStore>(provider => new FaultyPresenceStore(
                     ActivatorUtilities.CreateInstance<PresenceStore>(provider), Faults));
                 services.AddSingleton<IChatEventPublisher>(provider => new FaultyChatEventPublisher(

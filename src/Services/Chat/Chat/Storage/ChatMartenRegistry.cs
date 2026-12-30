@@ -29,6 +29,9 @@ public class ChatMartenRegistry : MartenRegistry
 
         For<MessageVersionDocument>();
 
+        For<PushSubscriptionDocument>()
+            .Index(doc => doc.UserId);
+
         For<UserSettingsDocument>()
             .UseNumericRevisions(true)
             .Metadata(metadata => metadata.Revision.MapTo(doc => doc.Version));
