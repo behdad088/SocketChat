@@ -55,6 +55,16 @@ describe('channelsLoaded', () => {
   })
 })
 
+describe('channelsLoaded replacing the list', () => {
+  it('keeps a channel whose messages are held', () => {
+    const held = messageReceived(channelLoaded(session, channelDto({ conversation_id: 'C9' })), received(1, { conversationId: 'C9' }))
+
+    const state = channelsLoaded(held, 'active', { items: [], next_cursor: null }, true)
+
+    expect(state.channels.C9).toBeDefined()
+  })
+})
+
 describe('channelLoaded', () => {
   it('adds one channel', () => {
     const state = channelLoaded(session, channelDto({ conversation_id: 'C1', last_message_id: null }))

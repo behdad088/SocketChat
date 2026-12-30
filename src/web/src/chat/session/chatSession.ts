@@ -2,7 +2,13 @@ import { endSessionInThisTab, getValidAccessToken } from '../../auth/api/authFet
 import { userIdFromToken } from '../../auth/api/tokenClaims.ts'
 import type { ChatApi } from '../api/chatApi.ts'
 import type { ChatHub, ChatHubEvents, createChatHub } from '../api/hubClient.ts'
+import type { SyncCheckpoint } from '../api/types.ts'
 import { setChatApi, setChatHub, useChatStore } from '../store/chatStore.ts'
+import { checkpoints, unconfirmedSends } from '../store/reducers/sync.ts'
+
+// Chat.API's POST /sync accepts at most this many conversations per request.
+const SYNC_BATCH = 100
+const MAX_RETRY_MS = 30_000
 
 export interface ChatSession {
   hub: ChatHub
@@ -13,6 +19,12 @@ export interface ChatSessionDeps {
   api: ChatApi
   createHub: typeof createChatHub
   me: string
+}
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = []
+  for (let index = 0; index < items.length; index += size) chunks.push(items.slice(index, index + size))
+  return chunks
 }
 
 export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatSession {
@@ -54,22 +66,115 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
     channelUpdated: (change) => useChatStore.getState().applyChannelState(change),
     presenceChanged: (presence) => useChatStore.getState().applyPresence(presence),
     readReceipt: (notification) => useChatStore.getState().applyReadReceipt(notification),
-    settingsUpdated: () => {},
-    connectionChanged: (state) => useChatStore.getState().setConnection(state),
-    reconnected: () => {},
+    settingsUpdated: (notification) => useChatStore.getState().applySettings(notification),
+    connectionChanged: (state) => {
+      useChatStore.getState().setConnection(state)
+      // SignalR's automatic reconnect has given up, or the server closed the connection.
+      if (state === 'disconnected' && !starting) scheduleStart()
+    },
+    reconnected: () => void catchUp(checkpoints(useChatStore.getState())),
+  }
+
+  // Sends are resent first: sync's pending messages carry no correlation id, so a send the hub already took
+  // would otherwise come back as a second copy beside the one marked "Not sent".
+  // The checkpoints are taken when the connection comes back: live messages saved during the resend would
+  // otherwise move them past everything missed while offline.
+  const runCatchUp = async (snapshot: SyncCheckpoint[]) => {
+    await accessToken()
+    const store = useChatStore.getState()
+    store.expireSends(Date.now())
+    await Promise.allSettled(unconfirmedSends(store, Date.now()).map((entry) => store.retry(entry.correlationId)))
+    if (stopped) return
+
+    const reload: string[] = []
+    for (const batch of chunk(snapshot, SYNC_BATCH)) {
+      const response = await api.sync(batch)
+      if (stopped) return
+      reload.push(...useChatStore.getState().applySync(response))
+    }
+    await Promise.allSettled([
+      ...reload.map((conversationId) => useChatStore.getState().loadHistory(conversationId, false)),
+      useChatStore.getState().loadList('active', false),
+      ...(useChatStore.getState().lists.archived.loaded ? [useChatStore.getState().loadList('archived', false)] : []),
+    ])
+  }
+
+  let catchingUp: Promise<void> | null = null
+  let queued: SyncCheckpoint[] | null = null
+  const catchUp = async (snapshot: SyncCheckpoint[]): Promise<void> => {
+    if (catchingUp) {
+      // A queued snapshot is older, so it wins for every conversation it already covers.
+      const covered = new Set(queued?.map((checkpoint) => checkpoint.conversation_id))
+      queued = [...(queued ?? []), ...snapshot.filter((checkpoint) => !covered.has(checkpoint.conversation_id))]
+      return catchingUp
+    }
+    catchingUp = (async () => {
+      let next: SyncCheckpoint[] | null = snapshot
+      while (next && !stopped) {
+        await runCatchUp(next).catch(() => {})
+        next = queued
+        queued = null
+      }
+    })()
+    try {
+      await catchingUp
+    } finally {
+      catchingUp = null
+    }
   }
 
   const hub = createHub(events, accessToken)
   setChatHub(hub)
   let stopped = false
-  hub.start().catch(() => {
-    if (!stopped) useChatStore.getState().setConnection('disconnected')
-  })
+  let starting = false
+  let everConnected = false
+  let failedStarts = 0
+  let retryTimer: number | undefined
+
+  // Only from 'disconnected': SignalR refuses start() while its own reconnect is running.
+  const connect = async (initial = false) => {
+    window.clearTimeout(retryTimer)
+    if (stopped || starting || (!initial && useChatStore.getState().connection !== 'disconnected')) return
+    starting = true
+    try {
+      await hub.start()
+    } catch {
+      starting = false
+      if (stopped) return
+      useChatStore.getState().setConnection('disconnected')
+      scheduleStart()
+      return
+    }
+    starting = false
+    failedStarts = 0
+    const { messages, outbox } = useChatStore.getState()
+    const first = !everConnected
+    everConnected = true
+    if (!first || Object.keys(messages).length > 0 || Object.keys(outbox).length > 0) {
+      void catchUp(checkpoints(useChatStore.getState()))
+    }
+  }
+
+  function scheduleStart() {
+    if (stopped) return
+    window.clearTimeout(retryTimer)
+    retryTimer = window.setTimeout(() => void connect(), Math.min(MAX_RETRY_MS, 1000 * 2 ** failedStarts++))
+  }
+
+  const connectNow = () => {
+    if (document.visibilityState !== 'hidden') void connect()
+  }
+  window.addEventListener('online', connectNow)
+  document.addEventListener('visibilitychange', connectNow)
+  void connect(true)
 
   return {
     hub,
     async stop() {
       stopped = true
+      window.clearTimeout(retryTimer)
+      window.removeEventListener('online', connectNow)
+      document.removeEventListener('visibilitychange', connectNow)
       setChatHub(null)
       await hub.stop()
     },

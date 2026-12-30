@@ -8,6 +8,8 @@ import type {
   MessageProcessedNotification,
   PresenceNotification,
   ReadReceiptNotification,
+  SettingsNotification,
+  SyncResponse,
 } from '../api/types.ts'
 import {
   emptyChatData,
@@ -40,6 +42,7 @@ import {
   readReceipt,
 } from './reducers/messages.ts'
 import { retryStarted, sendAccepted, sendFailed, sendStarted } from './reducers/outbox.ts'
+import { expireOldSends, settingsUpdated, synced } from './reducers/sync.ts'
 import { selectReadTarget } from './selectors.ts'
 
 export interface PreferencesChange {
@@ -63,6 +66,10 @@ export interface ChatActions {
   applyProcessed(notification: MessageProcessedNotification): void
   applyReadReceipt(notification: ReadReceiptNotification): void
   applyUpdate(notification: ChatMessageNotification): void
+  applySettings(notification: SettingsNotification): void
+  applySync(response: SyncResponse): string[]
+  expireSends(now: number): void
+  updateReadReceipts(enabled: boolean): Promise<void>
   loadHistory(conversationId: string, older: boolean): Promise<void>
   send(conversationId: string, content: string): Promise<void>
   retry(correlationId: string): Promise<void>
@@ -137,6 +144,20 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     applyProcessed: apply(messageProcessed),
     applyReadReceipt: apply(readReceipt),
     applyUpdate: apply(messageUpdated),
+    applySettings: apply(settingsUpdated),
+    expireSends: apply(expireOldSends),
+
+    applySync(response) {
+      const { state, reload } = synced(get(), response)
+      set(state)
+      return reload
+    },
+
+    async updateReadReceipts(enabled) {
+      const me = get().me
+      const settings = await api.updateSettings(enabled)
+      if (sameSession(me)) set((store) => settingsLoaded(store, settings.read_receipts))
+    },
 
     async loadSettings() {
       const me = get().me

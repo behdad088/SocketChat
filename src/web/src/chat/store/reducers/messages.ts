@@ -139,7 +139,8 @@ export function messageReceived(state: ChatData, notification: ChatMessageNotifi
 
   const status = statusAfterProcessing(state.processed[notification.id]) ?? 'pending'
   const message = toMessage(notification, status)
-  const countUnread = message.senderId !== state.me && state.openConversationId !== message.conversationId
+  // Counted even in the open chat: only a mark-read, whose response carries the server's count, clears it.
+  const countUnread = message.senderId !== state.me
 
   const next = withConversation(state, message.conversationId, (conversation) => putMessages(conversation, [message]))
   return withChannel(next, message.conversationId, (channel) => showOnChannel(channel, message, countUnread))

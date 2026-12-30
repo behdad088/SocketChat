@@ -14,6 +14,8 @@ function ChatListRow({ channel, active, now }: ChatListRowProps) {
   const { peer } = channel
   const muted = channel.state === 'muted'
   const name = peer.isDeleted ? 'Deleted user' : peer.displayName
+  // The open chat's count clears when it is marked read; showing it meanwhile would only flicker.
+  const unread = active ? 0 : channel.unreadCount
 
   return (
     <li className={`chat-row${active ? ' chat-row--active' : ''}`}>
@@ -23,7 +25,7 @@ function ChatListRow({ channel, active, now }: ChatListRowProps) {
           <span className="chat-row-top">
             <span className="chat-row-name">{name}</span>
             {channel.lastMessageAt && (
-              <span className={`chat-row-time${channel.unreadCount > 0 && !muted ? ' chat-row-time--unread' : ''}`}>
+              <span className={`chat-row-time${unread > 0 && !muted ? ' chat-row-time--unread' : ''}`}>
                 {formatListTime(channel.lastMessageAt, now)}
               </span>
             )}
@@ -32,9 +34,9 @@ function ChatListRow({ channel, active, now }: ChatListRowProps) {
             <span className="chat-row-preview">{channel.latestMessageBody ?? ''}</span>
             {muted && <span aria-label="Muted">🔕</span>}
             {channel.isPinned && <span aria-label="Pinned">📌</span>}
-            {channel.unreadCount > 0 && (
-              <span className={`chat-badge${muted ? ' chat-badge--muted' : ''}`} aria-label={`${channel.unreadCount} unread`}>
-                {channel.unreadCount}
+            {unread > 0 && (
+              <span className={`chat-badge${muted ? ' chat-badge--muted' : ''}`} aria-label={`${unread} unread`}>
+                {unread}
               </span>
             )}
           </span>

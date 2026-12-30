@@ -6,7 +6,7 @@ import { createChatHub } from '../api/hubClient.ts'
 import { startChatSession } from '../session/chatSession.ts'
 import { useChatStore } from '../store/chatStore.ts'
 import ChatList from './ChatList.tsx'
-import ChatMenu from './ChatMenu.tsx'
+import SettingsMenu from './SettingsMenu.tsx'
 import ConnectionBanner from './ConnectionBanner.tsx'
 import NewChatSearch from './NewChatSearch.tsx'
 import '../chat.css'
@@ -34,7 +34,7 @@ function ChatLayout() {
       <aside className="chat-sidebar">
         <header className="chat-sidebar-header">
           <h1>Chats</h1>
-          <ChatMenu />
+          <SettingsMenu />
         </header>
         <ConnectionBanner />
         <NewChatSearch filter={filter} onFilterChange={setFilter} />

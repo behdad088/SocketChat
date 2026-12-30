@@ -72,3 +72,13 @@ export async function unsubscribeLocally(): Promise<void> {
     // Nothing more can be done without the session.
   }
 }
+
+export async function isSubscribed(): Promise<boolean> {
+  if (!isSupported()) return false
+  try {
+    const registration = await navigator.serviceWorker.getRegistration()
+    return Boolean(await registration?.pushManager.getSubscription())
+  } catch {
+    return false
+  }
+}
