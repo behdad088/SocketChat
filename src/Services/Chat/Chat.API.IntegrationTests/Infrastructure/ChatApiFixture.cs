@@ -78,8 +78,13 @@ public class ChatApiFixture : IAsyncLifetime
         Broker = await ChatEventBroker.CreateAsync(_rabbitMq.GetConnectionString());
     }
 
+    // Limits high enough that no test reaches one unless it sets its own.
+    private static readonly string[] RateLimitJars =
+        ["SendBurst", "SendHourly", "Edit", "LookupMinute", "LookupDaily", "NewChat", "Requests"];
+
     public WebApplicationFactory<Chat.Api.Program> CreateHost() =>
-        new WebApplicationFactory<Chat.Api.Program>().WithWebHostBuilder(builder => builder
+        new WebApplicationFactory<Chat.Api.Program>().WithWebHostBuilder(builder => RateLimitJars
+            .Aggregate(builder, (host, jar) => host.UseSetting($"RateLimits:{jar}:Capacity", "100000"))
             .UseSetting("Presence:ConnectionTtl", "00:00:02")
             .UseSetting("Presence:HeartbeatInterval", "00:00:00.5")
             .UseSetting("Presence:OfflineGrace", "00:00:00.3")
