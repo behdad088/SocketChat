@@ -1,4 +1,4 @@
-const ACCESS_TOKEN_KEY = 'access_token'
+export const ACCESS_TOKEN_KEY = 'access_token'
 const REFRESH_TOKEN_KEY = 'refresh_token'
 const EXPIRES_AT_KEY = 'expires_at'
 const EMAIL_KEY = 'auth_email'

@@ -15,6 +15,11 @@ export function onSessionExpired(listener: SessionExpiredListener): () => void {
 
 function expireSession(): void {
   clearTokens()
+  endSessionInThisTab()
+}
+
+/** Signs this tab out without touching the stored tokens, which another tab may now own. */
+export function endSessionInThisTab(): void {
   for (const listener of sessionExpiredListeners) listener()
 }
 

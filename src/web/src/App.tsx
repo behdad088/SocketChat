@@ -5,7 +5,8 @@ import LoginPage from './auth/pages/LoginPage.tsx'
 import RegisterPage from './auth/pages/RegisterPage.tsx'
 import RequireAuth from './auth/RequireAuth.tsx'
 import ResetPasswordPage from './auth/pages/ResetPasswordPage.tsx'
-import HomePage from './pages/HomePage.tsx'
+import ChatEmptyState from './chat/components/ChatEmptyState.tsx'
+import ChatLayout from './chat/components/ChatLayout.tsx'
 
 function App() {
   return (
@@ -16,7 +17,10 @@ function App() {
       <Route path="/email-verification" element={<EmailVerificationPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route element={<RequireAuth />}>
-        <Route path="/" element={<HomePage />} />
+        <Route path="/" element={<ChatLayout />}>
+          <Route index element={<ChatEmptyState />} />
+          <Route path="c/:conversationId" element={<ChatEmptyState />} />
+        </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
