@@ -16,7 +16,10 @@ import {
   saveEmail,
   saveTokens,
 } from './api/tokenStore.ts'
-import { disableNotifications } from '../notifications/notifications.ts'
+import {
+  disableNotifications,
+  unsubscribeLocally,
+} from '../notifications/notifications.ts'
 
 interface AuthContextValue {
   isAuthenticated: boolean
@@ -38,6 +41,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       onSessionExpired(() => {
+        // Whoever signs in next on this browser must not see this user's messages.
+        void unsubscribeLocally()
         setIsAuthenticated(false)
         setEmail(null)
       }),

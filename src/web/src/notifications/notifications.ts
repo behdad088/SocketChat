@@ -58,3 +58,17 @@ export async function disableNotifications(): Promise<void> {
     // The server drops a subscription the push service reports gone.
   }
 }
+
+/**
+ * For an expired session, when the server can no longer be told: the next push to this endpoint gets 410 and the
+ * server drops it. Never throws.
+ */
+export async function unsubscribeLocally(): Promise<void> {
+  if (!isSupported()) return
+  try {
+    const registration = await navigator.serviceWorker.getRegistration()
+    await (await registration?.pushManager.getSubscription())?.unsubscribe()
+  } catch {
+    // Nothing more can be done without the session.
+  }
+}
