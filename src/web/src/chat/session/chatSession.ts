@@ -2,7 +2,7 @@ import { endSessionInThisTab, getValidAccessToken } from '../../auth/api/authFet
 import { userIdFromToken } from '../../auth/api/tokenClaims.ts'
 import type { ChatApi } from '../api/chatApi.ts'
 import type { ChatHub, ChatHubEvents, createChatHub } from '../api/hubClient.ts'
-import { setChatApi, useChatStore } from '../store/chatStore.ts'
+import { setChatApi, setChatHub, useChatStore } from '../store/chatStore.ts'
 
 export interface ChatSession {
   hub: ChatHub
@@ -33,19 +33,34 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
     return token
   }
 
+  const loading = new Set<string>()
+  const loadUnknownConversation = (conversationId: string) => {
+    if (useChatStore.getState().channels[conversationId] || loading.has(conversationId)) return
+    loading.add(conversationId)
+    useChatStore
+      .getState()
+      .loadConversation(conversationId)
+      .catch(() => {})
+      .finally(() => loading.delete(conversationId))
+  }
+
   const events: ChatHubEvents = {
-    messageReceived: () => {},
+    messageReceived: (notification) => {
+      useChatStore.getState().receiveMessage(notification)
+      loadUnknownConversation(notification.conversationId)
+    },
     messageUpdated: () => {},
-    messageProcessed: () => {},
+    messageProcessed: (notification) => useChatStore.getState().applyProcessed(notification),
     channelUpdated: (change) => useChatStore.getState().applyChannelState(change),
     presenceChanged: (presence) => useChatStore.getState().applyPresence(presence),
-    readReceipt: () => {},
+    readReceipt: (notification) => useChatStore.getState().applyReadReceipt(notification),
     settingsUpdated: () => {},
     connectionChanged: (state) => useChatStore.getState().setConnection(state),
     reconnected: () => {},
   }
 
   const hub = createHub(events, accessToken)
+  setChatHub(hub)
   let stopped = false
   hub.start().catch(() => {
     if (!stopped) useChatStore.getState().setConnection('disconnected')
@@ -55,6 +70,7 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
     hub,
     async stop() {
       stopped = true
+      setChatHub(null)
       await hub.stop()
     },
   }

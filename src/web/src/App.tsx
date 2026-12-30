@@ -7,6 +7,7 @@ import RequireAuth from './auth/RequireAuth.tsx'
 import ResetPasswordPage from './auth/pages/ResetPasswordPage.tsx'
 import ChatEmptyState from './chat/components/ChatEmptyState.tsx'
 import ChatLayout from './chat/components/ChatLayout.tsx'
+import Conversation from './chat/components/Conversation.tsx'
 
 function App() {
   return (
@@ -19,7 +20,7 @@ function App() {
       <Route element={<RequireAuth />}>
         <Route path="/" element={<ChatLayout />}>
           <Route index element={<ChatEmptyState />} />
-          <Route path="c/:conversationId" element={<ChatEmptyState />} />
+          <Route path="c/:conversationId" element={<Conversation />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,7 +1,21 @@
 import { create } from 'zustand'
 import { chatApi, type ChatApi } from '../api/chatApi.ts'
-import type { ChannelUpdatedNotification, ChannelStateDto, PresenceNotification } from '../api/types.ts'
-import { emptyChatData, type ChannelState, type ChatData, type ConnectionState } from '../model.ts'
+import { hubErrorCode, type ChatHub } from '../api/hubClient.ts'
+import type {
+  ChannelStateDto,
+  ChannelUpdatedNotification,
+  ChatMessageNotification,
+  MessageProcessedNotification,
+  PresenceNotification,
+  ReadReceiptNotification,
+} from '../api/types.ts'
+import {
+  emptyChatData,
+  type ChannelState,
+  type ChatData,
+  type ConnectionState,
+  type OutboxEntry,
+} from '../model.ts'
 import {
   channelLoaded,
   channelsLoaded,
@@ -16,6 +30,15 @@ import {
   sessionStarted,
   settingsLoaded,
 } from './reducers/session.ts'
+import {
+  historyLoaded,
+  LOCAL_ID_PREFIX,
+  messageProcessed,
+  messageReceived,
+  readReceipt,
+} from './reducers/messages.ts'
+import { retryStarted, sendAccepted, sendFailed, sendStarted } from './reducers/outbox.ts'
+import { selectReadTarget } from './selectors.ts'
 
 export interface PreferencesChange {
   state?: ChannelState
@@ -34,6 +57,13 @@ export interface ChatActions {
   setReadReceipts(enabled: boolean): void
   applyChannelState(change: ChannelStateDto | ChannelUpdatedNotification): void
   applyPresence(presence: PresenceNotification): void
+  receiveMessage(notification: ChatMessageNotification): void
+  applyProcessed(notification: MessageProcessedNotification): void
+  applyReadReceipt(notification: ReadReceiptNotification): void
+  loadHistory(conversationId: string, older: boolean): Promise<void>
+  send(conversationId: string, content: string): Promise<void>
+  retry(correlationId: string): Promise<void>
+  markRead(conversationId: string): Promise<void>
   loadSettings(): Promise<void>
   loadList(list: ChatListName, more: boolean): Promise<void>
   loadConversation(conversationId: string): Promise<boolean>
@@ -45,13 +75,20 @@ export interface ChatActions {
 export type ChatStore = ChatData & ChatActions
 
 let api: ChatApi = chatApi
+let hub: ChatHub | null = null
 
 // The session passes its API here; tests pass a stub.
 export function setChatApi(next: ChatApi): void {
   api = next
 }
 
+export function setChatHub(next: ChatHub | null): void {
+  hub = next
+}
+
 const listsInFlight = new Set<ChatListName>()
+const historyInFlight = new Set<string>()
+const readInFlight = new Map<string, string>()
 
 // Every action is a pure reducer from ./reducers applied to the current data. Async actions drop their result
 // when the session changed while they waited.
@@ -61,6 +98,22 @@ export const useChatStore = create<ChatStore>()((set, get) => {
 
   const sameSession = (me: string | null) => me !== null && get().me === me
 
+  const invokeSend = async (entry: OutboxEntry) => {
+    const me = get().me
+    try {
+      if (!hub) throw new Error('Invocation canceled due to the underlying connection being closed.')
+      const result = await hub.sendMessage({
+        conversationId: entry.conversationId,
+        content: entry.content,
+        repliedTo: null,
+        correlationId: entry.correlationId,
+      })
+      if (sameSession(me)) set((store) => sendAccepted(store, entry.correlationId, result))
+    } catch (error) {
+      if (sameSession(me)) set((store) => sendFailed(store, entry.correlationId, hubErrorCode(error)))
+    }
+  }
+
   return {
     ...emptyChatData,
     startSession: apply(sessionStarted),
@@ -69,6 +122,9 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     setReadReceipts: apply(settingsLoaded),
     applyChannelState: apply(channelStateChanged),
     applyPresence: apply(presenceChanged),
+    receiveMessage: apply(messageReceived),
+    applyProcessed: apply(messageProcessed),
+    applyReadReceipt: apply(readReceipt),
 
     async loadSettings() {
       const me = get().me
@@ -99,6 +155,56 @@ export const useChatStore = create<ChatStore>()((set, get) => {
       if (!dto || !sameSession(me)) return false
       set((store) => channelLoaded(store, dto))
       return true
+    },
+
+    async loadHistory(conversationId, older) {
+      const me = get().me
+      const before = older ? (get().messages[conversationId]?.nextBefore ?? null) : null
+      if ((older && !before) || historyInFlight.has(conversationId)) return
+
+      historyInFlight.add(conversationId)
+      try {
+        const page = await api.getMessages(conversationId, before)
+        if (sameSession(me)) set((store) => historyLoaded(store, conversationId, page, !older))
+      } finally {
+        historyInFlight.delete(conversationId)
+      }
+    },
+
+    async send(conversationId, content) {
+      const correlationId = crypto.randomUUID()
+      const entry: OutboxEntry = {
+        correlationId,
+        conversationId,
+        content,
+        tempId: `${LOCAL_ID_PREFIX}${correlationId}`,
+        messageId: null,
+        startedAt: Date.now(),
+      }
+      set((store) => sendStarted(store, entry))
+      await invokeSend(entry)
+    },
+
+    async retry(correlationId) {
+      const entry = get().outbox[correlationId]
+      if (!entry) return
+      set((store) => retryStarted(store, correlationId))
+      await invokeSend(entry)
+    },
+
+    async markRead(conversationId) {
+      const me = get().me
+      const target = selectReadTarget(get(), conversationId)
+      const channel = get().channels[conversationId]
+      if (!target || !channel || readInFlight.get(conversationId) === target) return
+
+      readInFlight.set(conversationId, target)
+      try {
+        const updated = await api.markRead(channel.peer.userId, target)
+        if (sameSession(me)) set((store) => channelStateChanged(store, updated))
+      } finally {
+        if (readInFlight.get(conversationId) === target) readInFlight.delete(conversationId)
+      }
     },
 
     async setPreferences(conversationId, change) {

@@ -6,6 +6,7 @@ import type {
   PresenceNotification,
 } from '../../api/types.ts'
 import type { Channel, ChatData } from '../../model.ts'
+import { isNewerThan, LOCAL_ID_PREFIX } from './messages.ts'
 
 export type ChatListName = 'active' | 'archived'
 
@@ -60,8 +61,29 @@ export function listLoadFailed(state: ChatData, list: ChatListName): ChatData {
   return { ...state, lists: { ...state.lists, [list]: { ...state.lists[list], failed: true } } }
 }
 
+// Messages that arrived before the channel was known may not be saved yet, so the server's row can lag behind them.
 export function channelLoaded(state: ChatData, dto: ChannelItemDto): ChatData {
-  return { ...state, channels: { ...state.channels, [dto.conversation_id]: toChannel(dto) } }
+  let channel = toChannel(dto)
+  const held = state.messages[dto.conversation_id]
+  const unsaved = held
+    ? held.order
+        .filter((id) => !id.startsWith(LOCAL_ID_PREFIX) && isNewerThan(id, dto.last_message_id))
+        .map((id) => held.byId[id])
+        .filter((message) => message.status !== 'rejected')
+    : []
+  const newest = unsaved.at(-1)
+  if (newest) {
+    const fromPeer = unsaved.filter((message) => message.senderId !== state.me).length
+    channel = {
+      ...channel,
+      lastMessageId: newest.id,
+      lastMessageAt: newest.createdAt,
+      latestMessageBody: newest.content,
+      unreadCount:
+        channel.unreadCount + (state.openConversationId === dto.conversation_id ? 0 : fromPeer),
+    }
+  }
+  return { ...state, channels: { ...state.channels, [dto.conversation_id]: channel } }
 }
 
 export function channelStateChanged(
