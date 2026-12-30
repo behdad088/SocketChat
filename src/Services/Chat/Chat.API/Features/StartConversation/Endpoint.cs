@@ -1,4 +1,6 @@
 using Chat.Api.Authentication;
+using Chat.Api.RateLimiting;
+using Chat.Storage.Documents;
 using Chat.Storage.Commands;
 using Chat.Storage.Queries;
 using Marten;
@@ -9,7 +11,8 @@ public class Endpoint(
     IDocumentStore store,
     GetProfile getProfile,
     Chat.Storage.Commands.StartConversation startConversation,
-    TimeProvider timeProvider) : Endpoint<Request, Response>
+    TimeProvider timeProvider,
+    IRateLimiter rateLimiter) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
@@ -31,6 +34,17 @@ public class Endpoint(
             {
                 await Send.NotFoundAsync(ct);
                 return;
+            }
+
+            var channelId = UserChannelDocument.CreateId(caller, req.RecipientId);
+            if (await session.LoadAsync<UserChannelDocument>(channelId, ct) is null)
+            {
+                var decision = await rateLimiter.TakeAsync(caller, RateLimitedAction.NewChat);
+                if (!decision.IsAllowed)
+                {
+                    await HttpContext.SendTooManyRequestsAsync(decision.RetryAfter, ct);
+                    return;
+                }
             }
         }
 

@@ -59,6 +59,7 @@ app.MapChatHub();
 
 app.UseFastEndpoints(c =>
 {
+    c.Endpoints.Configurator = endpoint => endpoint.PreProcessor<RequestRateLimit>(FastEndpoints.Order.Before);
     c.Versioning.Prefix = "v";
     c.Versioning.PrependToRoute = true;
     c.Versioning.DefaultVersion = 1;
