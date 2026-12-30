@@ -1,0 +1,98 @@
+import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
+import type { ConnectionState } from '../model.ts'
+import type {
+  ChannelUpdatedNotification,
+  ChatMessageNotification,
+  DeleteMessageRequest,
+  EditMessageRequest,
+  MessageProcessedNotification,
+  PresenceNotification,
+  ReadReceiptNotification,
+  RemoveReactionRequest,
+  SendMessageRequest,
+  SendMessageResult,
+  SetReactionRequest,
+  SettingsNotification,
+} from './types.ts'
+
+export const HUB_PATH = '/hubs/chat'
+
+const SERVER_CODES = [
+  'invalid',
+  'not_found',
+  'not_allowed',
+  'expired',
+  'deleted',
+  'not_saved_yet',
+  'conflict',
+  'unavailable',
+] as const
+
+export type HubErrorCode = (typeof SERVER_CODES)[number] | 'disconnected' | 'unknown'
+
+// The client sees a HubException as "... HubException: <code>"; the server sends only the stable code.
+export function hubErrorCode(error: unknown): HubErrorCode {
+  if (!(error instanceof Error)) return 'unknown'
+  const code = /HubException: (\w+)\s*$/.exec(error.message)?.[1]
+  if (code) return (SERVER_CODES as readonly string[]).includes(code) ? (code as HubErrorCode) : 'unknown'
+  if (/connection (being|was) closed|not in the 'Connected' State/i.test(error.message)) return 'disconnected'
+  return 'unknown'
+}
+
+export interface ChatHubEvents {
+  messageReceived(notification: ChatMessageNotification): void
+  messageUpdated(notification: ChatMessageNotification): void
+  messageProcessed(notification: MessageProcessedNotification): void
+  channelUpdated(notification: ChannelUpdatedNotification): void
+  presenceChanged(notification: PresenceNotification): void
+  readReceipt(notification: ReadReceiptNotification): void
+  settingsUpdated(notification: SettingsNotification): void
+  connectionChanged(state: ConnectionState): void
+  reconnected(): void
+}
+
+export interface ChatHub {
+  start(): Promise<void>
+  stop(): Promise<void>
+  sendMessage(request: SendMessageRequest): Promise<SendMessageResult>
+  editMessage(request: EditMessageRequest): Promise<void>
+  deleteMessage(request: DeleteMessageRequest): Promise<void>
+  setReaction(request: SetReactionRequest): Promise<void>
+  removeReaction(request: RemoveReactionRequest): Promise<void>
+}
+
+export function createChatHub(events: ChatHubEvents, accessToken: () => Promise<string>): ChatHub {
+  const connection = new HubConnectionBuilder()
+    .withUrl(HUB_PATH, { accessTokenFactory: accessToken })
+    .withAutomaticReconnect()
+    .configureLogging(LogLevel.Warning)
+    .build()
+
+  connection.on('MessageReceived', events.messageReceived)
+  connection.on('MessageUpdated', events.messageUpdated)
+  connection.on('MessageProcessed', events.messageProcessed)
+  connection.on('ChannelUpdated', events.channelUpdated)
+  connection.on('PresenceChanged', events.presenceChanged)
+  connection.on('ReadReceipt', events.readReceipt)
+  connection.on('SettingsUpdated', events.settingsUpdated)
+  connection.onreconnecting(() => events.connectionChanged('reconnecting'))
+  connection.onreconnected(() => {
+    events.connectionChanged('connected')
+    events.reconnected()
+  })
+  connection.onclose(() => events.connectionChanged('disconnected'))
+
+  return {
+    async start() {
+      events.connectionChanged('connecting')
+      await connection.start()
+      events.connectionChanged('connected')
+    },
+    stop: () => connection.stop(),
+    sendMessage: (request) => connection.invoke<SendMessageResult>('SendMessage', request),
+    editMessage: (request) => connection.invoke('EditMessage', request),
+    deleteMessage: (request) => connection.invoke('DeleteMessage', request),
+    setReaction: (request) => connection.invoke('SetReaction', request),
+    removeReaction: (request) => connection.invoke('RemoveReaction', request),
+  }
+}

@@ -4,10 +4,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
-import { onSessionExpired } from './api/authFetch.ts'
+import { endSessionInThisTab, onSessionExpired } from './api/authFetch.ts'
+import { watchOtherTabs } from './api/crossTab.ts'
 import { login as requestLogin, revoke } from './api/identityApi.ts'
 import {
   clearTokens,
@@ -16,16 +18,24 @@ import {
   saveEmail,
   saveTokens,
 } from './api/tokenStore.ts'
+import { userIdFromToken } from './api/tokenClaims.ts'
 import {
   disableNotifications,
   unsubscribeLocally,
 } from '../notifications/notifications.ts'
+import { useChatStore } from '../chat/store/chatStore.ts'
 
 interface AuthContextValue {
   isAuthenticated: boolean
   email: string | null
+  userId: string | null
   login: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
+}
+
+function currentUserId(): string | null {
+  const tokens = loadTokens()
+  return tokens ? userIdFromToken(tokens.accessToken) : null
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -34,17 +44,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState<string | null>(() =>
     loadTokens() ? loadEmail() : null,
   )
-  const [isAuthenticated, setIsAuthenticated] = useState(() =>
-    Boolean(loadTokens()),
+  const [userId, setUserId] = useState<string | null>(() =>
+    currentUserId(),
   )
+  const isAuthenticated = userId !== null
+  const userIdRef = useRef(userId)
+  useEffect(() => {
+    userIdRef.current = userId
+  }, [userId])
 
   useEffect(
     () =>
       onSessionExpired(() => {
         // Whoever signs in next on this browser must not see this user's messages.
         void unsubscribeLocally()
-        setIsAuthenticated(false)
+        useChatStore.getState().reset()
+        setUserId(null)
         setEmail(null)
+      }),
+    [],
+  )
+
+  useEffect(
+    () =>
+      // Not read from localStorage: by the time the event fires it holds the other tab's token.
+      watchOtherTabs(() => userIdRef.current, {
+        onSignedOut: endSessionInThisTab,
+        // A fresh page load starts every store and connection as the new user.
+        onUserChanged: () => window.location.assign('/'),
       }),
     [],
   )
@@ -54,22 +81,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     saveTokens(tokens)
     saveEmail(userEmail)
     setEmail(userEmail)
-    setIsAuthenticated(true)
+    setUserId(userIdFromToken(tokens.accessToken))
   }, [])
 
   const logout = useCallback(async () => {
     // Needs the access token, so it runs before the tokens are cleared.
     await disableNotifications()
+    useChatStore.getState().reset()
     const tokens = loadTokens()
     clearTokens()
-    setIsAuthenticated(false)
+    setUserId(null)
     setEmail(null)
     if (tokens) await revoke(tokens.refreshToken)
   }, [])
 
   const value = useMemo(
-    () => ({ isAuthenticated, email, login, logout }),
-    [isAuthenticated, email, login, logout],
+    () => ({ isAuthenticated, email, userId, login, logout }),
+    [isAuthenticated, email, userId, login, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
