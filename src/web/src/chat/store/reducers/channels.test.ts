@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest'
+import { emptyChatData, type ChatData } from '../../model.ts'
+import { channelDto } from '../../../test/chatFixtures.ts'
+import {
+  channelLoaded,
+  channelsLoaded,
+  channelStateChanged,
+  presenceChanged,
+} from './channels.ts'
+
+const session: ChatData = { ...emptyChatData, me: 'me' }
+
+describe('channelsLoaded', () => {
+  it('stores the channels and the cursor', () => {
+    const state = channelsLoaded(
+      session,
+      'active',
+      { items: [channelDto({ conversation_id: 'C1' })], next_cursor: 'next' },
+      true,
+    )
+
+    expect(state.channels.C1.peer.displayName).toBe('Test User')
+    expect(state.lists.active).toEqual({ nextCursor: 'next', loaded: true, failed: false })
+  })
+
+  it('appends a further page', () => {
+    const first = channelsLoaded(session, 'active', { items: [channelDto({ conversation_id: 'C1' })], next_cursor: 'next' }, true)
+
+    const state = channelsLoaded(first, 'active', { items: [channelDto({ conversation_id: 'C2' })], next_cursor: null }, false)
+
+    expect(Object.keys(state.channels).sort()).toEqual(['C1', 'C2'])
+    expect(state.lists.active.nextCursor).toBeNull()
+  })
+
+  it('drops the list\'s previous channels when replacing', () => {
+    const first = channelsLoaded(
+      session,
+      'active',
+      { items: [channelDto({ conversation_id: 'C1' }), channelDto({ conversation_id: 'A1', state: 'archived' })], next_cursor: null },
+      true,
+    )
+
+    const state = channelsLoaded(first, 'active', { items: [channelDto({ conversation_id: 'C2' })], next_cursor: null }, true)
+
+    expect(Object.keys(state.channels).sort()).toEqual(['A1', 'C2'])
+  })
+
+  it('keeps the open channel when replacing', () => {
+    const first = channelsLoaded(session, 'active', { items: [channelDto({ conversation_id: 'C1' })], next_cursor: null }, true)
+
+    const state = channelsLoaded({ ...first, openConversationId: 'C1' }, 'active', { items: [], next_cursor: null }, true)
+
+    expect(state.channels.C1).toBeDefined()
+  })
+})
+
+describe('channelLoaded', () => {
+  it('adds one channel', () => {
+    const state = channelLoaded(session, channelDto({ conversation_id: 'C1', last_message_id: null }))
+
+    expect(state.channels.C1.lastMessageId).toBeNull()
+  })
+})
+
+describe('channelStateChanged', () => {
+  const loaded = channelLoaded(session, channelDto({ conversation_id: 'C1', unread_count: 3 }))
+
+  it('applies a REST channel state', () => {
+    const state = channelStateChanged(loaded, {
+      conversation_id: 'C1',
+      peer_user_id: 'peer-C1',
+      state: 'muted',
+      is_pinned: true,
+      last_read_message_id: '01JQ0000000000000000000002',
+      unread_count: 0,
+      peer_last_read_message_id: '01JQ0000000000000000000001',
+    })
+
+    expect(state.channels.C1).toMatchObject({
+      state: 'muted',
+      isPinned: true,
+      unreadCount: 0,
+      lastReadMessageId: '01JQ0000000000000000000002',
+      peerLastReadMessageId: '01JQ0000000000000000000001',
+    })
+  })
+
+  it('applies a hub channel update and keeps the peer\'s read position', () => {
+    const withPeerRead = channelStateChanged(loaded, {
+      conversation_id: 'C1',
+      peer_user_id: 'peer-C1',
+      state: 'active',
+      is_pinned: false,
+      last_read_message_id: null,
+      unread_count: 3,
+      peer_last_read_message_id: '01JQ0000000000000000000001',
+    })
+
+    const state = channelStateChanged(withPeerRead, {
+      conversationId: 'C1',
+      peerUserId: 'peer-C1',
+      state: 'archived',
+      isPinned: false,
+      lastReadMessageId: '01JQ0000000000000000000002',
+      unreadCount: 0,
+    })
+
+    expect(state.channels.C1).toMatchObject({
+      state: 'archived',
+      unreadCount: 0,
+      lastReadMessageId: '01JQ0000000000000000000002',
+      peerLastReadMessageId: '01JQ0000000000000000000001',
+    })
+  })
+
+  it('ignores a channel that is not loaded', () => {
+    const state = channelStateChanged(session, {
+      conversationId: 'C9',
+      peerUserId: 'peer-C9',
+      state: 'muted',
+      isPinned: false,
+      lastReadMessageId: null,
+      unreadCount: 0,
+    })
+
+    expect(state).toBe(session)
+  })
+})
+
+describe('presenceChanged', () => {
+  it('updates every channel with that peer', () => {
+    const loaded = channelLoaded(session, channelDto({ conversation_id: 'C1' }))
+
+    const state = presenceChanged(loaded, {
+      userId: 'peer-C1',
+      isOnline: true,
+      lastOnline: '2026-12-30T12:00:00Z',
+    })
+
+    expect(state.channels.C1.peer).toMatchObject({ isOnline: true, lastOnline: '2026-12-30T12:00:00Z' })
+  })
+
+  it('ignores unknown users', () => {
+    const loaded = channelLoaded(session, channelDto({ conversation_id: 'C1' }))
+
+    const state = presenceChanged(loaded, { userId: 'someone-else', isOnline: true, lastOnline: null })
+
+    expect(state).toBe(loaded)
+  })
+})

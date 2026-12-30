@@ -1,26 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useAuth } from '../../auth/AuthContext.tsx'
 import EnableNotificationsButton from '../../notifications/EnableNotificationsButton.tsx'
+import { useDismiss } from './useDismiss.ts'
 
 function ChatMenu() {
   const { email, logout } = useAuth()
   const [open, setOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (!open) return
-    const close = (event: MouseEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent && event.key !== 'Escape') return
-      if (event instanceof MouseEvent && menuRef.current?.contains(event.target as Node)) return
-      setOpen(false)
-    }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', close)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', close)
-    }
-  }, [open])
+  const close = useCallback(() => setOpen(false), [])
+  useDismiss(open, menuRef, close)
 
   return (
     <div className="chat-menu" ref={menuRef}>

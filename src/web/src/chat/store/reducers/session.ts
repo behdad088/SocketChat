@@ -11,3 +11,7 @@ export function connectionChanged(state: ChatData, connection: ConnectionState):
 export function openConversationChanged(state: ChatData, conversationId: string | null): ChatData {
   return { ...state, openConversationId: conversationId }
 }
+
+export function settingsLoaded(state: ChatData, readReceipts: boolean): ChatData {
+  return { ...state, readReceipts }
+}

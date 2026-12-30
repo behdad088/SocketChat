@@ -1,17 +1,20 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Outlet, useMatch } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext.tsx'
 import { chatApi } from '../api/chatApi.ts'
 import { createChatHub } from '../api/hubClient.ts'
 import { startChatSession } from '../session/chatSession.ts'
 import { useChatStore } from '../store/chatStore.ts'
+import ChatList from './ChatList.tsx'
 import ChatMenu from './ChatMenu.tsx'
 import ConnectionBanner from './ConnectionBanner.tsx'
+import NewChatSearch from './NewChatSearch.tsx'
 import '../chat.css'
 
 function ChatLayout() {
   const { userId } = useAuth()
-  const inConversation = useMatch('/c/:conversationId') !== null
+  const openConversationId = useMatch('/c/:conversationId')?.params.conversationId ?? null
+  const [filter, setFilter] = useState('')
 
   useEffect(() => {
     if (!userId) return
@@ -22,14 +25,20 @@ function ChatLayout() {
     }
   }, [userId])
 
+  useEffect(() => {
+    useChatStore.getState().setOpenConversation(openConversationId)
+  }, [openConversationId, userId])
+
   return (
-    <div className={`chat-layout${inConversation ? ' chat-layout--conversation' : ''}`}>
+    <div className={`chat-layout${openConversationId ? ' chat-layout--conversation' : ''}`}>
       <aside className="chat-sidebar">
         <header className="chat-sidebar-header">
           <h1>Chats</h1>
           <ChatMenu />
         </header>
         <ConnectionBanner />
+        <NewChatSearch filter={filter} onFilterChange={setFilter} />
+        <ChatList filter={filter} />
       </aside>
       <main className="chat-main">
         <Outlet />
