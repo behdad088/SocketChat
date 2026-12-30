@@ -65,6 +65,7 @@ export interface OutboxEntry {
 export interface ListPage {
   nextCursor: string | null
   loaded: boolean
+  failed: boolean
 }
 
 export type ProcessedStatus = 'persisted' | 'rejected' | 'failed'
@@ -88,8 +89,8 @@ export const emptyChatData: ChatData = {
   openConversationId: null,
   channels: {},
   lists: {
-    active: { nextCursor: null, loaded: false },
-    archived: { nextCursor: null, loaded: false },
+    active: { nextCursor: null, loaded: false, failed: false },
+    archived: { nextCursor: null, loaded: false, failed: false },
   },
   messages: {},
   outbox: {},
