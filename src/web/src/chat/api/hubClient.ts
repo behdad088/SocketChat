@@ -39,6 +39,18 @@ export function hubErrorCode(error: unknown): HubErrorCode {
   return 'unknown'
 }
 
+const ERROR_TEXT: Partial<Record<HubErrorCode, string>> = {
+  expired: 'You can only change a message for 15 minutes',
+  not_saved_yet: 'This message is still being sent',
+  deleted: 'This message was deleted',
+  unavailable: 'Chat is unavailable. Try again.',
+  disconnected: 'Chat is unavailable. Try again.',
+}
+
+export function hubErrorText(code: HubErrorCode): string {
+  return ERROR_TEXT[code] ?? 'Something went wrong'
+}
+
 export interface ChatHubEvents {
   messageReceived(notification: ChatMessageNotification): void
   messageUpdated(notification: ChatMessageNotification): void

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useMarkRead } from '../hooks/useMarkRead.ts'
 import { useChatStore } from '../store/chatStore.ts'
@@ -7,6 +7,7 @@ import MessageBubble from './MessageBubble.tsx'
 
 // How close to an edge, in pixels, still counts as being at it.
 const EDGE_PX = 48
+const TOAST_MS = 4000
 
 function MessageList({ conversationId }: { conversationId: string }) {
   const messages = useChatStore(useShallow((store) => selectMessages(store, conversationId)))
@@ -21,6 +22,13 @@ function MessageList({ conversationId }: { conversationId: string }) {
   const restoreFromBottom = useRef<number | null>(null)
   const [atBottom, setAtBottom] = useState(true)
   const [olderFailed, setOlderFailed] = useState(false)
+  const [toast, setToast] = useState<{ text: string; at: number } | null>(null)
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(null), TOAST_MS)
+    return () => window.clearTimeout(timer)
+  }, [toast])
 
   useMarkRead(conversationId, atBottom)
 
@@ -76,9 +84,15 @@ function MessageList({ conversationId }: { conversationId: string }) {
             own={message.senderId === me}
             tick={selectTick(message, channel)}
             onRetry={(correlationId) => void retry(correlationId)}
+            onError={(text) => setToast({ text, at: Date.now() })}
           />
         ))}
       </ol>
+      {toast && (
+        <p className="chat-toast" role="alert">
+          {toast.text}
+        </p>
+      )}
     </div>
   )
 }

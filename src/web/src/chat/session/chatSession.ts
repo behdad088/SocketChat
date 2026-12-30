@@ -49,7 +49,7 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
       useChatStore.getState().receiveMessage(notification)
       loadUnknownConversation(notification.conversationId)
     },
-    messageUpdated: () => {},
+    messageUpdated: (notification) => useChatStore.getState().applyUpdate(notification),
     messageProcessed: (notification) => useChatStore.getState().applyProcessed(notification),
     channelUpdated: (change) => useChatStore.getState().applyChannelState(change),
     presenceChanged: (presence) => useChatStore.getState().applyPresence(presence),

@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { emptyChatData, type ChatData } from '../../model.ts'
+import { emptyChatData, type ChatData, type Message } from '../../model.ts'
 import { channelDto, messageDto, messageId, received } from '../../../test/chatFixtures.ts'
 import { channelLoaded } from './channels.ts'
-import { historyLoaded, messageProcessed, messageReceived, readReceipt } from './messages.ts'
+import {
+  canEditOrDelete,
+  EDIT_WINDOW_MS,
+  historyLoaded,
+  messageProcessed,
+  messageReceived,
+  messageUpdated,
+  readReceipt,
+} from './messages.ts'
 
 const withChannel = (overrides: Parameters<typeof channelDto>[0] = { conversation_id: 'C1' }): ChatData =>
   channelLoaded({ ...emptyChatData, me: 'me' }, channelDto({ last_message_id: messageId(1), ...overrides }))
@@ -168,5 +176,65 @@ describe('readReceipt', () => {
     const state = withChannel()
 
     expect(readReceipt(state, { conversationId: 'C1', readerId: 'me', lastReadMessageId: messageId(4) })).toBe(state)
+  })
+})
+
+describe('messageUpdated', () => {
+  const held = historyLoaded(
+    withChannel({ conversation_id: 'C1', last_message_id: messageId(2) }),
+    'C1',
+    { messages: [messageDto(1), messageDto(2, { revision_id: messageId(50) })], next_before: null },
+    true,
+  )
+
+  it('replaces a held message with a newer revision', () => {
+    const state = messageUpdated(held, received(1, { revisionId: messageId(60), content: 'Changed', isEdited: true }))
+
+    expect(state.messages.C1.byId[messageId(1)]).toMatchObject({ content: 'Changed', isEdited: true, revisionId: messageId(60), status: 'saved' })
+  })
+
+  it('ignores the same or an older revision', () => {
+    expect(messageUpdated(held, received(2, { revisionId: messageId(50), content: 'Same' }))).toBe(held)
+    expect(messageUpdated(held, received(2, { revisionId: messageId(40), content: 'Older' }))).toBe(held)
+  })
+
+  it('ignores a message it does not hold', () => {
+    expect(messageUpdated(held, received(9, { revisionId: messageId(60) }))).toBe(held)
+  })
+
+  it('updates the list preview when the newest message changes', () => {
+    const edited = messageUpdated(held, received(2, { revisionId: messageId(60), content: 'Changed' }))
+    const deleted = messageUpdated(edited, received(2, { revisionId: messageId(70), content: '', isDeleted: true }))
+
+    expect(edited.channels.C1.latestMessageBody).toBe('Changed')
+    expect(deleted.channels.C1.latestMessageBody).toBe('This message was deleted')
+  })
+
+  it('leaves the preview alone when an older message changes', () => {
+    const state = messageUpdated(held, received(1, { revisionId: messageId(60), content: 'Changed' }))
+
+    expect(state.channels.C1.latestMessageBody).toBe(held.channels.C1.latestMessageBody)
+  })
+})
+
+describe('canEditOrDelete', () => {
+  const createdAt = Date.parse('2026-12-30T12:00:00Z')
+  const own: Message = {
+    ...historyLoaded(withChannel(), 'C1', { messages: [messageDto(1, { sender_id: 'me', created_at: '2026-12-30T12:00:00Z' })], next_before: null }, true)
+      .messages.C1.byId[messageId(1)],
+  }
+
+  it('allows your own saved message within 15 minutes', () => {
+    expect(canEditOrDelete(own, 'me', createdAt + EDIT_WINDOW_MS - 1)).toBe(true)
+  })
+
+  it('refuses at 15 minutes', () => {
+    expect(canEditOrDelete(own, 'me', createdAt + EDIT_WINDOW_MS)).toBe(false)
+  })
+
+  it('refuses someone else\'s, a pending and a deleted message', () => {
+    expect(canEditOrDelete(own, 'someone-else', createdAt)).toBe(false)
+    expect(canEditOrDelete({ ...own, status: 'pending' }, 'me', createdAt)).toBe(false)
+    expect(canEditOrDelete({ ...own, isDeleted: true }, 'me', createdAt)).toBe(false)
   })
 })
