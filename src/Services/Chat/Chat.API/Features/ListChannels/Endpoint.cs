@@ -14,8 +14,6 @@ public class Endpoint(
     IPresenceStore presenceStore,
     ILogger<Endpoint> logger) : Endpoint<Request, Response>
 {
-    private const string DeletedUserName = "Deleted user";
-
     public override void Configure()
     {
         Get("/chat/channels");
@@ -74,25 +72,14 @@ public class Endpoint(
         channel.TotalUnreadMessages,
         peerLastRead);
 
-    // GetProfiles leaves out deleted profiles, so a missing profile is a deleted user.
     private static Peer ToPeer(string userId, ProfileDocument? profile, bool isOnline) => profile is null
-        ? new Peer(userId, null, DeletedUserName, null, true, false, null)
+        ? new Peer(userId, null, ProfileNames.DeletedUser, null, true, false, null)
         : new Peer(
             userId,
             profile.Username,
-            DisplayName(profile),
+            ProfileNames.DisplayName(profile),
             profile.ProfilePicture,
             false,
             isOnline,
             profile.LastOnline);
-
-    private static string DisplayName(ProfileDocument profile)
-    {
-        if (!string.IsNullOrWhiteSpace(profile.DisplayName))
-            return profile.DisplayName;
-
-        var fullName = string.Join(' ', new[] { profile.Firstname, profile.Lastname }
-            .Where(name => !string.IsNullOrWhiteSpace(name)));
-        return fullName.Length > 0 ? fullName : profile.Username;
-    }
 }

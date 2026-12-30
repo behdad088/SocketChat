@@ -6,6 +6,7 @@ using Chat.Api.Presence;
 using Chat.Api.Push;
 using Chat.Api.Redis;
 using Chat.Storage;
+using Microsoft.Extensions.Options;
 using Serilog;
 using Shared.Configurations;
 using Shared.Exceptions.Handler;
@@ -38,6 +39,9 @@ builder.Services.AddDefaultHealthChecks()
     .AddRedis(services => services.GetRequiredService<IConnectionMultiplexer>(), name: "redis", tags: ["ready", "liveness"]);
 builder.Services.AddFastEndpoints();
 var app = builder.Build();
+
+if (!app.Services.GetRequiredService<IOptions<WebPushOptions>>().Value.IsConfigured)
+    app.Logger.LogWarning("WebPush is not configured: browser notifications are off");
 
 if (app.Environment.IsDevelopment())
 {
