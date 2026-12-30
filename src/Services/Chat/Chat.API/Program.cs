@@ -3,6 +3,7 @@ using Chat.Api.Configurations;
 using Chat.Api.Hubs;
 using Chat.Api.Messaging;
 using Chat.Api.Presence;
+using Chat.Api.Push;
 using Chat.Api.Redis;
 using Chat.Storage;
 using Serilog;
@@ -29,6 +30,7 @@ builder.Services.AddChatStorage(chatDbConnectionString);
 builder.Services.AddChatRedis(redisConnectionString);
 builder.Services.AddChatHub();
 builder.Services.AddChatPresence(builder.Configuration);
+builder.Services.AddChatPush(builder.Configuration);
 builder.Services.AddChatMessaging(builder.Configuration);
 builder.Services.AddChatAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddDefaultHealthChecks()

@@ -81,6 +81,9 @@ public class ChatApiFixture : IAsyncLifetime
             .UseSetting("Presence:HeartbeatInterval", "00:00:00.5")
             .UseSetting("Presence:OfflineGrace", "00:00:00.3")
             .UseSetting("Presence:SweepInterval", "00:00:00.1")
+            .UseSetting("WebPush:PublicKey", TestWebPush.PublicKey)
+            .UseSetting("WebPush:PrivateKey", TestWebPush.PrivateKey)
+            .UseSetting("WebPush:Subject", TestWebPush.Subject)
             .ConfigureTestServices(services =>
             {
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
