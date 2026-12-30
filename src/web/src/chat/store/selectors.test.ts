@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { emptyChatData } from '../model.ts'
-import { channelDto } from '../../test/chatFixtures.ts'
+import { emptyChatData, type Message } from '../model.ts'
+import { channelDto, messageId } from '../../test/chatFixtures.ts'
 import { channelsLoaded } from './reducers/channels.ts'
-import { isEmailAddress, selectChatList } from './selectors.ts'
+import { isEmailAddress, selectChatList, selectTick } from './selectors.ts'
 
 const peer = (name: string) => ({ ...channelDto({ conversation_id: 'x' }).peer, user_id: `peer-${name}`, display_name: name })
 
@@ -49,5 +49,42 @@ describe('isEmailAddress', () => {
     ['test@test', false],
   ])('%s → %s', (text, expected) => {
     expect(isEmailAddress(text)).toBe(expected)
+  })
+})
+
+describe('selectTick', () => {
+  const channel = selectChatList(state, 'active', '')[0]
+  const own = (status: Message['status'], id = messageId(5)): Message => ({
+    id,
+    conversationId: channel.conversationId,
+    senderId: 'me',
+    content: 'Hello',
+    createdAt: '2026-12-30T10:00:00Z',
+    revisionId: null,
+    isEdited: false,
+    isDeleted: false,
+    reactions: [],
+    status,
+  })
+
+  it.each(['sending', 'pending'] as const)('shows the clock while %s', (status) => {
+    expect(selectTick(own(status), channel)).toBe('clock')
+  })
+
+  it('shows read when the peer has read up to it', () => {
+    expect(selectTick(own('saved'), { ...channel, peerLastReadMessageId: messageId(5) })).toBe('read')
+    expect(selectTick(own('saved'), { ...channel, peerLastReadMessageId: messageId(6) })).toBe('read')
+  })
+
+  it('shows sent when the peer has read only older messages', () => {
+    expect(selectTick(own('saved'), { ...channel, peerLastReadMessageId: messageId(4) })).toBe('sent')
+  })
+
+  it('shows sent when the peer\'s read position is unknown', () => {
+    expect(selectTick(own('saved'), { ...channel, peerLastReadMessageId: null })).toBe('sent')
+  })
+
+  it.each(['failed', 'rejected'] as const)('shows %s', (status) => {
+    expect(selectTick(own(status), channel)).toBe(status)
   })
 })

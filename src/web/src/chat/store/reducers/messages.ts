@@ -1,0 +1,177 @@
+import type {
+  ChatMessageNotification,
+  MessageDto,
+  MessagePage,
+  MessageProcessedNotification,
+  PendingMessageDto,
+  ReadReceiptNotification,
+} from '../../api/types.ts'
+import type {
+  Channel,
+  ChatData,
+  ConversationMessages,
+  Message,
+  MessageStatus,
+  ProcessedStatus,
+} from '../../model.ts'
+import { compareIds } from '../../ulid.ts'
+
+export const LOCAL_ID_PREFIX = 'local:'
+
+export const emptyConversation: ConversationMessages = { order: [], byId: {}, nextBefore: null, loaded: false }
+
+export function toMessage(
+  dto: MessageDto | ChatMessageNotification | PendingMessageDto,
+  status: MessageStatus,
+): Message {
+  if ('senderId' in dto) {
+    return {
+      id: dto.id,
+      conversationId: dto.conversationId,
+      senderId: dto.senderId,
+      content: dto.content,
+      createdAt: dto.createdAt,
+      revisionId: dto.revisionId,
+      isEdited: dto.isEdited,
+      isDeleted: dto.isDeleted,
+      reactions: dto.reactions.map(({ userId, emoji }) => ({ userId, emoji })),
+      status,
+    }
+  }
+  const saved = 'revision_id' in dto ? dto : null
+  return {
+    id: dto.id,
+    conversationId: dto.conversation_id,
+    senderId: dto.sender_id,
+    content: dto.content,
+    createdAt: dto.created_at,
+    revisionId: saved?.revision_id ?? null,
+    isEdited: saved?.is_edited ?? false,
+    isDeleted: saved?.is_deleted ?? false,
+    reactions: saved?.reactions.map(({ user_id, emoji }) => ({ userId: user_id, emoji })) ?? [],
+    status,
+  }
+}
+
+export function statusAfterProcessing(processed: ProcessedStatus | undefined): MessageStatus | null {
+  if (processed === 'persisted') return 'saved'
+  return processed ?? null
+}
+
+// A local id stands for a message the server has not numbered yet, so any real id is newer.
+export function isNewerThan(id: string, current: string | null): boolean {
+  return current === null || current.startsWith(LOCAL_ID_PREFIX) || compareIds(id, current) > 0
+}
+
+export function putMessages(conversation: ConversationMessages, messages: Message[]): ConversationMessages {
+  const byId = { ...conversation.byId }
+  for (const message of messages) byId[message.id] = message
+  const order = [...new Set([...conversation.order, ...messages.map((message) => message.id)])].sort(compareIds)
+  return { ...conversation, byId, order }
+}
+
+export function removeMessage(conversation: ConversationMessages, id: string): ConversationMessages {
+  if (!conversation.byId[id]) return conversation
+  const byId = { ...conversation.byId }
+  delete byId[id]
+  return { ...conversation, byId, order: conversation.order.filter((held) => held !== id) }
+}
+
+export function withConversation(
+  state: ChatData,
+  conversationId: string,
+  update: (conversation: ConversationMessages) => ConversationMessages,
+): ChatData {
+  const conversation = state.messages[conversationId] ?? emptyConversation
+  return { ...state, messages: { ...state.messages, [conversationId]: update(conversation) } }
+}
+
+export function withChannel(state: ChatData, conversationId: string, update: (channel: Channel) => Channel): ChatData {
+  const channel = state.channels[conversationId]
+  if (!channel) return state
+  return { ...state, channels: { ...state.channels, [conversationId]: update(channel) } }
+}
+
+// The server moves an archived chat back to the main list on every new message; a muted chat stays muted.
+export function showOnChannel(channel: Channel, message: Message, countUnread: boolean): Channel {
+  const latest = isNewerThan(message.id, channel.lastMessageId)
+    ? { lastMessageId: message.id, lastMessageAt: message.createdAt, latestMessageBody: message.content }
+    : {}
+  return {
+    ...channel,
+    ...latest,
+    state: channel.state === 'archived' ? 'active' : channel.state,
+    unreadCount: channel.unreadCount + (countUnread ? 1 : 0),
+  }
+}
+
+export function historyLoaded(
+  state: ChatData,
+  conversationId: string,
+  page: MessagePage,
+  replace: boolean,
+): ChatData {
+  const messages = page.messages.map((dto) => toMessage(dto, 'saved'))
+  const newestOnPage = messages.reduce<string | null>(
+    (newest, message) => (isNewerThan(message.id, newest) ? message.id : newest),
+    null,
+  )
+  return withConversation(state, conversationId, (conversation) => {
+    // Unsaved sends, and messages that arrived after the page was read, are not on the page being replaced.
+    const kept = replace
+      ? putMessages(
+          emptyConversation,
+          Object.values(conversation.byId).filter(
+            (message) => message.status !== 'saved' || isNewerThan(message.id, newestOnPage),
+          ),
+        )
+      : conversation
+    const merged = putMessages(
+      kept,
+      messages.map((message) => ({ ...message, correlationId: kept.byId[message.id]?.correlationId })),
+    )
+    return { ...merged, nextBefore: page.next_before, loaded: true }
+  })
+}
+
+export function messageReceived(state: ChatData, notification: ChatMessageNotification): ChatData {
+  if (state.messages[notification.conversationId]?.byId[notification.id]) return state
+
+  const status = statusAfterProcessing(state.processed[notification.id]) ?? 'pending'
+  const message = toMessage(notification, status)
+  const countUnread = message.senderId !== state.me && state.openConversationId !== message.conversationId
+
+  const next = withConversation(state, message.conversationId, (conversation) => putMessages(conversation, [message]))
+  return withChannel(next, message.conversationId, (channel) => showOnChannel(channel, message, countUnread))
+}
+
+export function messageProcessed(state: ChatData, notification: MessageProcessedNotification): ChatData {
+  const { messageId, conversationId, status, reason } = notification
+  let next: ChatData = { ...state, processed: { ...state.processed, [messageId]: status } }
+
+  const held = next.messages[conversationId]?.byId[messageId]
+  if (held) {
+    const updated: Message = {
+      ...held,
+      status: statusAfterProcessing(status)!,
+      failureReason: status === 'persisted' ? undefined : (reason ?? undefined),
+    }
+    next = withConversation(next, conversationId, (conversation) => putMessages(conversation, [updated]))
+  }
+
+  // A failed send stays in the outbox so Retry can reuse its correlation id.
+  if (status !== 'failed') {
+    const outbox = Object.fromEntries(Object.entries(next.outbox).filter(([, entry]) => entry.messageId !== messageId))
+    next = { ...next, outbox }
+  }
+  return next
+}
+
+export function readReceipt(state: ChatData, notification: ReadReceiptNotification): ChatData {
+  const channel = state.channels[notification.conversationId]
+  if (!channel || notification.readerId !== channel.peer.userId) return state
+  return withChannel(state, channel.conversationId, (current) => ({
+    ...current,
+    peerLastReadMessageId: notification.lastReadMessageId,
+  }))
+}

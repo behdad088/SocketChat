@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { emptyChatData, type ChatData } from '../../model.ts'
-import { channelDto } from '../../../test/chatFixtures.ts'
+import { channelDto, messageId, received } from '../../../test/chatFixtures.ts'
+import { messageReceived } from './messages.ts'
 import {
   channelLoaded,
   channelsLoaded,
@@ -146,5 +147,26 @@ describe('presenceChanged', () => {
     const state = presenceChanged(loaded, { userId: 'someone-else', isOnline: true, lastOnline: null })
 
     expect(state).toBe(loaded)
+  })
+})
+
+describe('channelLoaded after a message arrived for an unknown chat', () => {
+  it('keeps the held message as the latest and counts it unread', () => {
+    const held = messageReceived(session, received(5, { conversationId: 'C1', senderId: 'peer-C1', content: 'First' }))
+
+    const state = channelLoaded(
+      held,
+      channelDto({ conversation_id: 'C1', last_message_id: null, last_message_at: null, latest_message_body: null }),
+    )
+
+    expect(state.channels.C1).toMatchObject({ lastMessageId: messageId(5), latestMessageBody: 'First', unreadCount: 1 })
+  })
+
+  it('does not count a message the server already has', () => {
+    const held = messageReceived(session, received(5, { conversationId: 'C1' }))
+
+    const state = channelLoaded(held, channelDto({ conversation_id: 'C1', last_message_id: messageId(5), unread_count: 1 }))
+
+    expect(state.channels.C1.unreadCount).toBe(1)
   })
 })

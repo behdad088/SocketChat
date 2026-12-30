@@ -1,4 +1,6 @@
-import type { ChannelItemDto } from '../chat/api/types.ts'
+import type { ChannelItemDto, ChatMessageNotification, MessageDto } from '../chat/api/types.ts'
+import { emptyChatData, type ChatData } from '../chat/model.ts'
+import { useChatStore } from '../chat/store/chatStore.ts'
 
 export function channelDto(overrides: Partial<ChannelItemDto> & { conversation_id: string }): ChannelItemDto {
   return {
@@ -21,4 +23,48 @@ export function channelDto(overrides: Partial<ChannelItemDto> & { conversation_i
     peer_last_read_message_id: null,
     ...overrides,
   }
+}
+
+export function messageId(n: number): string {
+  return `01JQ${String(n).padStart(22, '0')}`
+}
+
+export function messageDto(n: number, overrides: Partial<MessageDto> = {}): MessageDto {
+  return {
+    id: messageId(n),
+    revision_id: null,
+    conversation_id: 'C1',
+    sender_id: 'peer-C1',
+    content: `Message ${n}`,
+    replied_to: null,
+    reactions: [],
+    created_at: `2026-12-30T10:00:${String(n % 60).padStart(2, '0')}Z`,
+    updated_at: null,
+    is_edited: false,
+    is_deleted: false,
+    deleted_at: null,
+    ...overrides,
+  }
+}
+
+export function received(n: number, overrides: Partial<ChatMessageNotification> = {}): ChatMessageNotification {
+  return {
+    id: messageId(n),
+    revisionId: null,
+    conversationId: 'C1',
+    senderId: 'peer-C1',
+    content: `Message ${n}`,
+    repliedTo: null,
+    reactions: [],
+    createdAt: `2026-12-30T10:00:${String(n % 60).padStart(2, '0')}Z`,
+    updatedAt: null,
+    isEdited: false,
+    isDeleted: false,
+    deletedAt: null,
+    ...overrides,
+  }
+}
+
+export function seedChat(overrides: Partial<ChatData> = {}): void {
+  useChatStore.setState({ ...emptyChatData, me: 'me', connection: 'connected', ...overrides })
 }
