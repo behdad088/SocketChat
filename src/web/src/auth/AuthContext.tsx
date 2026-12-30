@@ -16,6 +16,7 @@ import {
   saveEmail,
   saveTokens,
 } from './api/tokenStore.ts'
+import { disableNotifications } from '../notifications/notifications.ts'
 
 interface AuthContextValue {
   isAuthenticated: boolean
@@ -52,6 +53,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const logout = useCallback(async () => {
+    // Needs the access token, so it runs before the tokens are cleared.
+    await disableNotifications()
     const tokens = loadTokens()
     clearTokens()
     setIsAuthenticated(false)
