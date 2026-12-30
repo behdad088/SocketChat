@@ -23,6 +23,13 @@ public sealed class ChatSeed(IServiceProvider services)
         WriteAsync(session => services.GetRequiredService<DeleteUserData>()(
             session, new DeleteUserDataParameters(userId, 2, DateTimeOffset.UtcNow), CancellationToken.None));
 
+    public async Task SetLastOnlineAsync(string userId, DateTimeOffset lastOnline)
+    {
+        await using var session = Store.LightweightSession();
+        services.GetRequiredService<SetLastOnline>()(session, new SetLastOnlineParameters(userId, lastOnline));
+        await session.SaveChangesAsync();
+    }
+
     public async Task<string> ConversationAsync(string userId, string peerUserId)
     {
         var result = await WriteAsync(session => services.GetRequiredService<StartConversation>()(

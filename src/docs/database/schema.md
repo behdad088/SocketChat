@@ -40,7 +40,7 @@ NOTE: The `Version` field mirrors the version number from the Identity service e
 
 NOTE: `Firstname`, `Lastname` and `PhoneNumber` are nullable because they mirror what the Identity service's user events carry: a nullable name and last name, and no phone number yet. Blank strings from Identity are stored as null.
 
-NOTE: The online status will be stored in the cache and will be written to the profile document (`LastOnline`) when the user goes offline. `LastOnline` is the only profile field the Chat Service writes itself: the upsert from Identity events keeps it, writing it doesn't change `Version`, and a `LastOnline` older than the stored one is ignored.
+NOTE: Online status lives in Redis, not in this document. Chat.API keeps each hub connection in `chat:presence:{<userId>}` and `chat:presence:connections` (sorted sets scored by expiry, pushed forward by a heartbeat), and a user whose last connection closes or expires goes into `chat:presence:offline-due`. After a short grace with no new connection, `LastOnline` is set to the time of that last disconnect, and conversation peers are told the user is offline. `LastOnline` is the only profile field the Chat Service writes itself: the upsert from Identity events keeps it, writing it doesn't change `Version`, and a `LastOnline` older than the stored one is ignored.
 
 **Access patterns**
 *  **Id**: Retrieve the profile document by user ID.

@@ -9,6 +9,9 @@ public sealed class ChatFaults
     private readonly ConcurrentDictionary<string, byte> _publish = new();
     private readonly ConcurrentDictionary<string, byte> _afterAdd = new();
     private readonly ConcurrentDictionary<string, byte> _correlationLookup = new();
+    private readonly ConcurrentDictionary<string, byte> _presence = new();
+    private readonly ConcurrentDictionary<string, byte> _lastOnline = new();
+    private readonly ConcurrentDictionary<string, Func<Task>> _afterTakeDueOffline = new();
     private readonly ConcurrentDictionary<string, Func<Task>> _beforeIsPending = new();
     private readonly ConcurrentDictionary<string, Func<Task>> _afterCorrelationLookup = new();
     private readonly ConcurrentDictionary<string, Func<Task>> _afterPendingList = new();
@@ -28,6 +31,23 @@ public sealed class ChatFaults
     public void FailCorrelationLookup(string correlationId) => _correlationLookup[correlationId] = 0;
 
     public bool CorrelationLookupFails(string correlationId) => _correlationLookup.ContainsKey(correlationId);
+
+    // Keyed by user id: presence knows no conversation.
+    public void FailPresence(string userId) => _presence[userId] = 0;
+
+    public bool PresenceFails(string userId) => _presence.ContainsKey(userId);
+
+    public void RestorePresence(string userId) => _presence.TryRemove(userId, out _);
+
+    public void FailLastOnline(string userId) => _lastOnline[userId] = 0;
+
+    public bool LastOnlineFails(string userId) => _lastOnline.ContainsKey(userId);
+
+    // Runs once, right after a sweep takes the user's offline check and finds no live connection.
+    public void AfterTakeDueOffline(string userId, Func<Task> action) => _afterTakeDueOffline[userId] = action;
+
+    public Task RunAfterTakeDueOfflineAsync(string userId) =>
+        _afterTakeDueOffline.TryRemove(userId, out var action) ? action() : Task.CompletedTask;
 
     // The add reaches Redis, then the call fails as a timed-out reply would.
     public void FailAfterAdd(string conversationId) => _afterAdd[conversationId] = 0;

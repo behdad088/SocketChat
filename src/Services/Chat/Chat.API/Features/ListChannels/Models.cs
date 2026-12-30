@@ -34,4 +34,6 @@ public record Peer(
     [property: JsonPropertyName("username")] string? Username,
     [property: JsonPropertyName("display_name")] string DisplayName,
     [property: JsonPropertyName("profile_picture")] string? ProfilePicture,
-    [property: JsonPropertyName("is_deleted")] bool IsDeleted);
+    [property: JsonPropertyName("is_deleted")] bool IsDeleted,
+    [property: JsonPropertyName("is_online")] bool IsOnline,
+    [property: JsonPropertyName("last_online")] DateTimeOffset? LastOnline);

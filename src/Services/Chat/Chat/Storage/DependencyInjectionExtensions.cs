@@ -47,6 +47,10 @@ public static class DependencyInjectionExtensions
         services.AddSingleton<ListUserChannelsQuery>();
         services.AddSingleton<ListUserChannels>(sp => sp.GetRequiredService<ListUserChannelsQuery>().Execute);
 
+        services.AddSingleton<ListConversationPeersQuery>();
+        services.AddSingleton<ListConversationPeers>(
+            sp => sp.GetRequiredService<ListConversationPeersQuery>().Execute);
+
         services.AddSingleton<MarkChannelReadCommand>();
         services.AddSingleton<MarkChannelRead>(sp => sp.GetRequiredService<MarkChannelReadCommand>().Execute);
 

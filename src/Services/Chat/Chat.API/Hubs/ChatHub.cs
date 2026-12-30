@@ -1,3 +1,4 @@
+using Chat.Api.Presence;
 using Chat.Api.Redis;
 using Chat.Messaging;
 using FluentValidation;
@@ -15,6 +16,9 @@ public sealed partial class ChatHub(
     Chat.Storage.Commands.DeleteMessage deleteMessage,
     Chat.Storage.Commands.SetReaction setReaction,
     Chat.Storage.Commands.RemoveReaction removeReaction,
+    IPresenceStore presenceStore,
+    ConnectionRegistry registry,
+    PresenceAnnouncer presenceAnnouncer,
     ILogger<ChatHub> logger) : Hub<IChatClient>
 {
     public const string Path = "/hubs/chat";

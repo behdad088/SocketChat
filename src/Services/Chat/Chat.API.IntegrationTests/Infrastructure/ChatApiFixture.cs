@@ -1,8 +1,10 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Chat.Api.Hubs;
+using Chat.Api.Presence;
 using Chat.Api.Redis;
 using Chat.Messaging;
+using Chat.Storage.Commands;
 using Chat.Storage.Queries;
 using Marten;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -74,8 +76,12 @@ public class ChatApiFixture : IAsyncLifetime
     }
 
     public WebApplicationFactory<Chat.Api.Program> CreateHost() =>
-        new WebApplicationFactory<Chat.Api.Program>().WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services =>
+        new WebApplicationFactory<Chat.Api.Program>().WithWebHostBuilder(builder => builder
+            .UseSetting("Presence:ConnectionTtl", "00:00:02")
+            .UseSetting("Presence:HeartbeatInterval", "00:00:00.5")
+            .UseSetting("Presence:OfflineGrace", "00:00:00.3")
+            .UseSetting("Presence:SweepInterval", "00:00:00.1")
+            .ConfigureTestServices(services =>
             {
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
                 {
@@ -86,9 +92,21 @@ public class ChatApiFixture : IAsyncLifetime
                 });
                 services.AddSingleton<IPendingMessageCache>(provider => new FaultyPendingMessageCache(
                     ActivatorUtilities.CreateInstance<PendingMessageCache>(provider), Faults));
+                services.AddSingleton<IPresenceStore>(provider => new FaultyPresenceStore(
+                    ActivatorUtilities.CreateInstance<PresenceStore>(provider), Faults));
                 services.AddSingleton<IChatEventPublisher>(provider => new FaultyChatEventPublisher(
                     ActivatorUtilities.CreateInstance<ChatEventPublisher>(provider, "urn:socketchat:chat-api"), Faults));
                 services.ConfigureMarten(options => options.Listeners.Add(new MessageCommitListener(Faults)));
+                services.AddSingleton<SetLastOnline>(provider =>
+                {
+                    var command = provider.GetRequiredService<SetLastOnlineCommand>();
+                    return (session, parameters) =>
+                    {
+                        if (Faults.LastOnlineFails(parameters.UserId))
+                            throw new InvalidOperationException("test");
+                        command.Execute(session, parameters);
+                    };
+                });
                 services.AddSingleton<GetMessageChanges>(provider =>
                 {
                     var query = provider.GetRequiredService<GetMessageChangesQuery>();

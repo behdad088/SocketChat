@@ -9,4 +9,6 @@ public interface IChatClient
     Task MessageReceived(ChatMessageNotification notification);
 
     Task MessageUpdated(ChatMessageNotification notification);
+
+    Task PresenceChanged(PresenceNotification notification);
 }

@@ -1,4 +1,5 @@
 using Chat.Api.Authentication;
+using Chat.Api.Presence;
 using Chat.Storage.Documents;
 using Chat.Storage.Queries;
 using Marten;
@@ -8,7 +9,9 @@ namespace Chat.Api.Features.ListChannels;
 public class Endpoint(
     IDocumentStore store,
     ListUserChannels listUserChannels,
-    GetProfiles getProfiles) : Endpoint<Request, Response>
+    GetProfiles getProfiles,
+    IPresenceStore presenceStore,
+    ILogger<Endpoint> logger) : Endpoint<Request, Response>
 {
     private const string DeletedUserName = "Deleted user";
 
@@ -32,15 +35,28 @@ public class Endpoint(
                 session, new GetProfilesParameters(page.Channels.Select(c => c.PeerUserId).Distinct().ToList()), ct))
             .ToDictionary(profile => profile.Id);
 
+        IReadOnlySet<string> online;
+        try
+        {
+            online = await presenceStore.OnlineAmongAsync(profiles.Keys.ToList());
+        }
+        catch (PresenceUnavailableException exception)
+        {
+            logger.LogWarning(exception, "Could not read presence for the chat list");
+            await Send.ResultAsync(PresenceProblem.Unavailable());
+            return;
+        }
+
         var items = page.Channels
-            .Select(channel => ToItem(channel, profiles.GetValueOrDefault(channel.PeerUserId)))
+            .Select(channel => ToItem(
+                channel, profiles.GetValueOrDefault(channel.PeerUserId), online.Contains(channel.PeerUserId)))
             .ToList();
         await Send.OkAsync(new Response(items, page.Next is null ? null : ChannelCursor.Encode(page.Next)), ct);
     }
 
-    private static ChannelItem ToItem(UserChannelDocument channel, ProfileDocument? profile) => new(
+    private static ChannelItem ToItem(UserChannelDocument channel, ProfileDocument? profile, bool isOnline) => new(
         channel.ConversationId,
-        ToPeer(channel.PeerUserId, profile),
+        ToPeer(channel.PeerUserId, profile, isOnline),
         ChannelStates.ToName(channel.State),
         channel.IsPinned,
         channel.LastReadMessageId,
@@ -50,9 +66,16 @@ public class Endpoint(
         channel.TotalUnreadMessages);
 
     // GetProfiles leaves out deleted profiles, so a missing profile is a deleted user.
-    private static Peer ToPeer(string userId, ProfileDocument? profile) => profile is null
-        ? new Peer(userId, null, DeletedUserName, null, true)
-        : new Peer(userId, profile.Username, DisplayName(profile), profile.ProfilePicture, false);
+    private static Peer ToPeer(string userId, ProfileDocument? profile, bool isOnline) => profile is null
+        ? new Peer(userId, null, DeletedUserName, null, true, false, null)
+        : new Peer(
+            userId,
+            profile.Username,
+            DisplayName(profile),
+            profile.ProfilePicture,
+            false,
+            isOnline,
+            profile.LastOnline);
 
     private static string DisplayName(ProfileDocument profile)
     {

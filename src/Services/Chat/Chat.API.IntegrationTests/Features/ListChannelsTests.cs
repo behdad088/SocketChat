@@ -170,6 +170,37 @@ public class ListChannelsTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task List_ShowsWhetherEachPeerIsOnline()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        var start = DateTimeOffset.UtcNow;
+        var online = await ChatWithMessageAsync(caller, start);
+        var offline = await ChatWithMessageAsync(caller, start.AddSeconds(1));
+        var lastOnline = new DateTimeOffset(2026, 12, 30, 9, 0, 0, TimeSpan.Zero);
+        await fixture.Seed.SetLastOnlineAsync(offline.Peer, lastOnline);
+        await using var onlineConnection = await fixture.ConnectUserAsync(online.Peer);
+
+        using var body = await ListAsync(caller);
+
+        var peers = body.RootElement.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("peer"))
+            .ToDictionary(peer => peer.GetProperty("user_id").GetString()!);
+        peers[online.Peer].GetProperty("is_online").GetBoolean().ShouldBeTrue();
+        peers[offline.Peer].GetProperty("is_online").GetBoolean().ShouldBeFalse();
+        peers[offline.Peer].GetProperty("last_online").GetDateTimeOffset().ShouldBe(lastOnline);
+    }
+
+    [Fact]
+    public async Task List_WhenPresenceFails_Returns503()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        var chat = await ChatWithMessageAsync(caller, DateTimeOffset.UtcNow);
+        fixture.Faults.FailPresence(chat.Peer);
+
+        (await GetAsync(caller, string.Empty)).StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+    }
+
+    [Fact]
     public async Task List_WithoutTheReadPermission_Returns403()
     {
         var caller = await fixture.Seed.ProfileAsync();
