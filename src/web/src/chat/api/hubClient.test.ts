@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hubErrorCode } from './hubClient.ts'
+import { hubErrorCode, hubErrorText } from './hubClient.ts'
 
 describe('hubErrorCode', () => {
   it('reads the code from a HubException message', () => {
@@ -20,5 +20,19 @@ describe('hubErrorCode', () => {
 
   it('returns unknown for anything else', () => {
     expect(hubErrorCode('boom')).toBe('unknown')
+  })
+})
+
+describe('hubErrorText', () => {
+  it.each([
+    ['expired', 'You can only change a message for 15 minutes'],
+    ['not_saved_yet', 'This message is still being sent'],
+    ['deleted', 'This message was deleted'],
+    ['unavailable', 'Chat is unavailable. Try again.'],
+    ['disconnected', 'Chat is unavailable. Try again.'],
+    ['conflict', 'Something went wrong'],
+    ['unknown', 'Something went wrong'],
+  ] as const)('%s → %s', (code, text) => {
+    expect(hubErrorText(code)).toBe(text)
   })
 })

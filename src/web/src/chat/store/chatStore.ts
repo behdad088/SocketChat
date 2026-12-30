@@ -14,6 +14,7 @@ import {
   type ChannelState,
   type ChatData,
   type ConnectionState,
+  type Message,
   type OutboxEntry,
 } from '../model.ts'
 import {
@@ -35,6 +36,7 @@ import {
   LOCAL_ID_PREFIX,
   messageProcessed,
   messageReceived,
+  messageUpdated,
   readReceipt,
 } from './reducers/messages.ts'
 import { retryStarted, sendAccepted, sendFailed, sendStarted } from './reducers/outbox.ts'
@@ -60,10 +62,14 @@ export interface ChatActions {
   receiveMessage(notification: ChatMessageNotification): void
   applyProcessed(notification: MessageProcessedNotification): void
   applyReadReceipt(notification: ReadReceiptNotification): void
+  applyUpdate(notification: ChatMessageNotification): void
   loadHistory(conversationId: string, older: boolean): Promise<void>
   send(conversationId: string, content: string): Promise<void>
   retry(correlationId: string): Promise<void>
   markRead(conversationId: string): Promise<void>
+  edit(message: Message, content: string): Promise<void>
+  remove(message: Message): Promise<void>
+  react(message: Message, emoji: string): Promise<void>
   loadSettings(): Promise<void>
   loadList(list: ChatListName, more: boolean): Promise<void>
   loadConversation(conversationId: string): Promise<boolean>
@@ -86,6 +92,12 @@ export function setChatHub(next: ChatHub | null): void {
   hub = next
 }
 
+// The change itself arrives as MessageUpdated, on this device too.
+function connectedHub(): ChatHub {
+  if (!hub) throw new Error('Invocation canceled due to the underlying connection being closed.')
+  return hub
+}
+
 const listsInFlight = new Set<ChatListName>()
 const historyInFlight = new Set<string>()
 const readInFlight = new Map<string, string>()
@@ -101,8 +113,7 @@ export const useChatStore = create<ChatStore>()((set, get) => {
   const invokeSend = async (entry: OutboxEntry) => {
     const me = get().me
     try {
-      if (!hub) throw new Error('Invocation canceled due to the underlying connection being closed.')
-      const result = await hub.sendMessage({
+      const result = await connectedHub().sendMessage({
         conversationId: entry.conversationId,
         content: entry.content,
         repliedTo: null,
@@ -125,6 +136,7 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     receiveMessage: apply(messageReceived),
     applyProcessed: apply(messageProcessed),
     applyReadReceipt: apply(readReceipt),
+    applyUpdate: apply(messageUpdated),
 
     async loadSettings() {
       const me = get().me
@@ -205,6 +217,18 @@ export const useChatStore = create<ChatStore>()((set, get) => {
       } finally {
         if (readInFlight.get(conversationId) === target) readInFlight.delete(conversationId)
       }
+    },
+
+    edit: (message, content) =>
+      connectedHub().editMessage({ conversationId: message.conversationId, messageId: message.id, content }),
+
+    remove: (message) =>
+      connectedHub().deleteMessage({ conversationId: message.conversationId, messageId: message.id }),
+
+    react(message, emoji) {
+      const ids = { conversationId: message.conversationId, messageId: message.id }
+      const current = message.reactions.find((reaction) => reaction.userId === get().me)?.emoji
+      return current === emoji ? connectedHub().removeReaction(ids) : connectedHub().setReaction({ ...ids, emoji })
     },
 
     async setPreferences(conversationId, change) {

@@ -175,3 +175,33 @@ export function readReceipt(state: ChatData, notification: ReadReceiptNotificati
     peerLastReadMessageId: notification.lastReadMessageId,
   }))
 }
+
+export const EDIT_WINDOW_MS = 15 * 60 * 1000
+export const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const
+export const DELETED_TEXT = 'This message was deleted'
+
+// Every edit, delete and reaction mints a new revision id; ULID order says which one is newer.
+export function messageUpdated(state: ChatData, notification: ChatMessageNotification): ChatData {
+  const held = state.messages[notification.conversationId]?.byId[notification.id]
+  if (!held || !notification.revisionId) return state
+  if (held.revisionId && compareIds(notification.revisionId, held.revisionId) <= 0) return state
+
+  const updated: Message = { ...toMessage(notification, 'saved'), correlationId: held.correlationId }
+  const next = withConversation(state, notification.conversationId, (conversation) =>
+    putMessages(conversation, [updated]),
+  )
+  return withChannel(next, notification.conversationId, (channel) =>
+    channel.lastMessageId === updated.id
+      ? { ...channel, latestMessageBody: updated.isDeleted ? DELETED_TEXT : updated.content }
+      : channel,
+  )
+}
+
+export function canEditOrDelete(message: Message, me: string, now: number): boolean {
+  return (
+    message.senderId === me &&
+    message.status === 'saved' &&
+    !message.isDeleted &&
+    now - Date.parse(message.createdAt) < EDIT_WINDOW_MS
+  )
+}
