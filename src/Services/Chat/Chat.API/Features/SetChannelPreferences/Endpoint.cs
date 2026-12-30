@@ -12,6 +12,7 @@ public class Endpoint(
     IDocumentStore store,
     Chat.Storage.Commands.SetChannelPreferences setChannelPreferences,
     GetChannel getChannel,
+    GetUserSettings getUserSettings,
     IHubContext<ChatHub, IChatClient> hub,
     ILogger<Endpoint> logger) : Endpoint<Request, ChannelStateResponse>
 {
@@ -42,6 +43,7 @@ public class Endpoint(
         var channel = ((GetChannelResult.Success)await getChannel(
             session, new GetChannelParameters(caller, req.PeerUserId), ct)).Channel;
         await hub.TryNotifyChannelUpdatedAsync(channel, logger);
-        await Send.OkAsync(ChannelStateResponse.From(channel), ct);
+        var receipts = await ReadReceipts.LoadAsync(session, getUserSettings, caller, [req.PeerUserId], ct);
+        await Send.OkAsync(ChannelStateResponse.From(channel, receipts.VisiblePosition(req.PeerUserId)), ct);
     }
 }

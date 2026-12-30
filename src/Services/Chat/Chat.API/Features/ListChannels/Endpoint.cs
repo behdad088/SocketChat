@@ -10,6 +10,7 @@ public class Endpoint(
     IDocumentStore store,
     ListUserChannels listUserChannels,
     GetProfiles getProfiles,
+    GetUserSettings getUserSettings,
     IPresenceStore presenceStore,
     ILogger<Endpoint> logger) : Endpoint<Request, Response>
 {
@@ -35,6 +36,9 @@ public class Endpoint(
                 session, new GetProfilesParameters(page.Channels.Select(c => c.PeerUserId).Distinct().ToList()), ct))
             .ToDictionary(profile => profile.Id);
 
+        var receipts = await ReadReceipts.LoadAsync(
+            session, getUserSettings, User.UserId(), page.Channels.Select(c => c.PeerUserId).ToList(), ct);
+
         IReadOnlySet<string> online;
         try
         {
@@ -49,12 +53,16 @@ public class Endpoint(
 
         var items = page.Channels
             .Select(channel => ToItem(
-                channel, profiles.GetValueOrDefault(channel.PeerUserId), online.Contains(channel.PeerUserId)))
+                channel,
+                profiles.GetValueOrDefault(channel.PeerUserId),
+                online.Contains(channel.PeerUserId),
+                receipts.VisiblePosition(channel.PeerUserId)))
             .ToList();
         await Send.OkAsync(new Response(items, page.Next is null ? null : ChannelCursor.Encode(page.Next)), ct);
     }
 
-    private static ChannelItem ToItem(UserChannelDocument channel, ProfileDocument? profile, bool isOnline) => new(
+    private static ChannelItem ToItem(
+        UserChannelDocument channel, ProfileDocument? profile, bool isOnline, string? peerLastRead) => new(
         channel.ConversationId,
         ToPeer(channel.PeerUserId, profile, isOnline),
         ChannelStates.ToName(channel.State),
@@ -63,7 +71,8 @@ public class Endpoint(
         channel.LastMessageId,
         channel.LastMessageAt,
         channel.LatestMessageBody,
-        channel.TotalUnreadMessages);
+        channel.TotalUnreadMessages,
+        peerLastRead);
 
     // GetProfiles leaves out deleted profiles, so a missing profile is a deleted user.
     private static Peer ToPeer(string userId, ProfileDocument? profile, bool isOnline) => profile is null

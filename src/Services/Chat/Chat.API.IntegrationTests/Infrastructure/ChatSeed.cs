@@ -30,6 +30,17 @@ public sealed class ChatSeed(IServiceProvider services)
         await session.SaveChangesAsync();
     }
 
+    public async Task SetReadReceiptsAsync(string userId, bool readReceipts) =>
+        await WriteAsync(session => services.GetRequiredService<SetReadReceipts>()(
+            session, new SetReadReceiptsParameters(userId, readReceipts), CancellationToken.None));
+
+    public async Task MarkReadAsync(string userId, string peerUserId, string messageId)
+    {
+        var result = await WriteAsync(session => services.GetRequiredService<MarkChannelRead>()(
+            session, new MarkChannelReadParameters(userId, peerUserId, messageId), CancellationToken.None));
+        result.ShouldBeOfType<MarkChannelReadResult.Applied>();
+    }
+
     public async Task<string> ConversationAsync(string userId, string peerUserId)
     {
         var result = await WriteAsync(session => services.GetRequiredService<StartConversation>()(

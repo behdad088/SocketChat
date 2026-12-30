@@ -1,6 +1,7 @@
 using Chat.Api.Authentication;
 using Chat.Api.Hubs;
 using Chat.Storage.Commands;
+using Chat.Storage.Documents;
 using Chat.Storage.Queries;
 using Marten;
 using Microsoft.AspNetCore.SignalR;
@@ -11,6 +12,7 @@ public class Endpoint(
     IDocumentStore store,
     Chat.Storage.Commands.MarkChannelRead markChannelRead,
     GetChannel getChannel,
+    GetUserSettings getUserSettings,
     IHubContext<ChatHub, IChatClient> hub,
     ILogger<Endpoint> logger) : Endpoint<Request, ChannelStateResponse>
 {
@@ -46,8 +48,28 @@ public class Endpoint(
         await using var session = store.QuerySession();
         var channel = ((GetChannelResult.Success)await getChannel(
             session, new GetChannelParameters(caller, req.PeerUserId), ct)).Channel;
+        var receipts = await ReadReceipts.LoadAsync(session, getUserSettings, caller, [req.PeerUserId], ct);
         if (attempt is WriteAttempt<MarkChannelReadResult>.Saved { Value: MarkChannelReadResult.Applied })
+        {
             await hub.TryNotifyChannelUpdatedAsync(channel, logger);
-        await Send.OkAsync(ChannelStateResponse.From(channel), ct);
+            if (receipts.BothOn(req.PeerUserId))
+                await TryNotifyReadReceiptAsync(channel);
+        }
+
+        await Send.OkAsync(ChannelStateResponse.From(channel, receipts.VisiblePosition(req.PeerUserId)), ct);
+    }
+
+    private async Task TryNotifyReadReceiptAsync(UserChannelDocument channel)
+    {
+        try
+        {
+            await hub.Clients.User(channel.PeerUserId).ReadReceipt(
+                new ReadReceiptNotification(channel.ConversationId, channel.UserId, channel.LastReadMessageId));
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Could not push ReadReceipt for conversation {ConversationId}",
+                channel.ConversationId);
+        }
     }
 }
