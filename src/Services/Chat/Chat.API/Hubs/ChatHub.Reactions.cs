@@ -1,5 +1,6 @@
 using Chat.Api.Authentication;
 using Chat.Api.Features;
+using Chat.Api.RateLimiting;
 using Chat.Storage.Commands;
 using Microsoft.AspNetCore.Authorization;
 
@@ -14,6 +15,7 @@ public sealed partial class ChatHub
     public async Task SetReaction(SetReactionRequest request)
     {
         await ValidateAsync(SetReactionValidator, request);
+        await TakeOrThrowAsync(RateLimitedAction.Edit);
         var conversation = await LoadTargetAsync(request.ConversationId, request.MessageId);
         var userId = CallerId;
 
@@ -45,6 +47,7 @@ public sealed partial class ChatHub
     public async Task RemoveReaction(RemoveReactionRequest request)
     {
         await ValidateAsync(RemoveReactionValidator, request);
+        await TakeOrThrowAsync(RateLimitedAction.Edit);
         var conversation = await LoadTargetAsync(request.ConversationId, request.MessageId);
         var userId = CallerId;
 

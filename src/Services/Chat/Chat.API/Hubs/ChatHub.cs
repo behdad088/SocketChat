@@ -1,4 +1,5 @@
 using Chat.Api.Presence;
+using Chat.Api.RateLimiting;
 using Chat.Api.Redis;
 using Chat.Messaging;
 using FluentValidation;
@@ -19,12 +20,19 @@ public sealed partial class ChatHub(
     IPresenceStore presenceStore,
     ConnectionRegistry registry,
     PresenceAnnouncer presenceAnnouncer,
+    IRateLimiter rateLimiter,
     ILogger<ChatHub> logger) : Hub<IChatClient>
 {
     public const string Path = "/hubs/chat";
     public const string RedisChannelPrefix = "socketchat.chat";
 
     private string CallerId => Context.UserIdentifier!;
+
+    private async Task TakeOrThrowAsync(RateLimitedAction action)
+    {
+        if (!(await rateLimiter.TakeAsync(CallerId, action)).IsAllowed)
+            throw HubErrors.Of(HubErrors.RateLimited);
+    }
 
     private static async Task ValidateAsync<T>(IValidator<T> validator, T? request)
     {

@@ -1,4 +1,5 @@
 using Chat.Api.Authentication;
+using Chat.Api.RateLimiting;
 using Chat.Api.Redis;
 using Chat.Messaging;
 using Chat.Storage.Documents;
@@ -26,11 +27,16 @@ public sealed partial class ChatHub
         if (await session.LoadAsync<ProfileDocument>(recipientId, ct) is { IsDeleted: true })
             throw HubErrors.Of(HubErrors.NotAllowed);
 
+        var reserved = await FindReservationAsync(senderId, request.CorrelationId);
         // A resend's reply was checked when its correlation id was reserved; the target may have left the cache since.
-        var reserved = request.RepliedTo is null ? null : await FindReservationAsync(senderId, request.CorrelationId);
-        if (reserved is null && request.RepliedTo is not null &&
-            await FindMessageAsync(session, request.ConversationId, request.RepliedTo, ct) == MessageState.Missing)
-            throw HubErrors.Of(HubErrors.Invalid);
+        if (reserved is null)
+        {
+            if (request.RepliedTo is not null &&
+                await FindMessageAsync(session, request.ConversationId, request.RepliedTo, ct) == MessageState.Missing)
+                throw HubErrors.Of(HubErrors.Invalid);
+
+            await TakeOrThrowAsync(RateLimitedAction.Send);
+        }
 
         var (message, isNew) = reserved is null
             ? await ReserveAsync(request, senderId, recipientId)

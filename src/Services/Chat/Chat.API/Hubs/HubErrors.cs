@@ -12,6 +12,7 @@ public static class HubErrors
     public const string NotSavedYet = "not_saved_yet";
     public const string Conflict = "conflict";
     public const string Unavailable = "unavailable";
+    public const string RateLimited = "rate_limited";
 
     public static HubException Of(string code) => new(code);
 }
