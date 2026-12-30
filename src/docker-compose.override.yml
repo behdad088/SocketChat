@@ -155,6 +155,10 @@ services:
       - RabbitMQ__Password=socketchat
       - Logger__elasticsearch=http://elasticsearch:9200
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
+      # A local-only VAPID pair; production keys come from configuration and are never committed.
+      - WebPush__PublicKey=BBxNNCn0GIVASYhS2vtsO4Gg_0AJK6ldyVCWhoMP2s0kFDjGofwlOTGj7DJK3KN7JVtt_tVkBhUtHT4IVw1N81o
+      - WebPush__PrivateKey=p8AGALbnpj_RoWU5W-tvRO5rVuc6tVkJlXJB80yEO_0
+      - WebPush__Subject=mailto:test@test.com
     depends_on:
       chatDb:
         condition: service_healthy
