@@ -29,6 +29,18 @@ public sealed class MessageNotifier(
 
     public async Task NotifyAsync(MessageProcessedEvent @event, CancellationToken ct)
     {
+        try
+        {
+            await NotifyRecipientAsync(@event, ct);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogWarning(exception, "Could not push message {MessageId}", @event.MessageId);
+        }
+    }
+
+    private async Task NotifyRecipientAsync(MessageProcessedEvent @event, CancellationToken ct)
+    {
         if (!options.Value.IsConfigured ||
             @event.Status != MessageProcessedStatus.Persisted ||
             @event.RecipientId is not { } recipientId)

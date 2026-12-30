@@ -11,8 +11,12 @@ public sealed class WebPushSender(
     IOptions<WebPushOptions> options,
     ILogger<WebPushSender> logger) : IWebPushSender
 {
+    public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    // Sending runs inside the MessageProcessed consumer: never wait out a push service's Retry-After there.
     private readonly Lazy<PushServiceClient> _client = new(() => new PushServiceClient(httpClient)
     {
+        AutoRetryAfter = false,
         DefaultAuthentication = new VapidAuthentication(options.Value.PublicKey, options.Value.PrivateKey)
         {
             Subject = options.Value.Subject
@@ -45,6 +49,11 @@ public sealed class WebPushSender(
         catch (Exception exception) when (exception is PushServiceClientException or HttpRequestException)
         {
             logger.LogWarning(exception, "Push service refused subscription {SubscriptionId}", subscription.Id);
+            return PushSendResult.Failed;
+        }
+        catch (OperationCanceledException exception) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "Push service timed out for subscription {SubscriptionId}", subscription.Id);
             return PushSendResult.Failed;
         }
     }

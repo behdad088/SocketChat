@@ -60,6 +60,9 @@ public class PushSubscriptionTests(ChatApiFixture fixture)
     [InlineData("endpoint over 2048 characters")]
     [InlineData("missing keys")]
     [InlineData("non-base64url key")]
+    [InlineData("IP address endpoint")]
+    [InlineData("endpoint on another port")]
+    [InlineData("unknown push service")]
     public async Task Save_WithAnInvalidBody_Returns400(string invalid)
     {
         var caller = await fixture.Seed.ProfileAsync();
@@ -68,12 +71,26 @@ public class PushSubscriptionTests(ChatApiFixture fixture)
             "http endpoint" => Body("http://push.test/" + Guid.NewGuid()),
             "endpoint over 2048 characters" => Body("https://push.test/" + new string('a', 2048)),
             "missing keys" => new { endpoint = NewEndpoint() },
+            "IP address endpoint" => Body("https://10.255.255.1/" + Guid.NewGuid()),
+            "endpoint on another port" => Body("https://push.test:8443/" + Guid.NewGuid()),
+            "unknown push service" => Body("https://push.other.test/" + Guid.NewGuid()),
             _ => Body(NewEndpoint(), auth: "not+base64/")
         };
 
         using var response = await SaveAsync(caller, body);
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Save_ToAHostUnderAKnownPushService_StoresIt()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        var endpoint = $"https://eu.push.test/{Guid.NewGuid():N}";
+
+        using var response = await SaveAsync(caller, Body(endpoint));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
     }
 
     [Fact]

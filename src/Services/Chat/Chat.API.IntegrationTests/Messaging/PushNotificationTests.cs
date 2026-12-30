@@ -4,6 +4,7 @@ using Chat.Api.Hubs;
 using Chat.Api.Push;
 using Chat.Messaging;
 using Chat.Storage.Documents;
+using Chat.Storage.Queries;
 using Marten;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
@@ -159,6 +160,25 @@ public class PushNotificationTests(ChatApiFixture fixture)
         await notifier.NotifyAsync(Event(chat), CancellationToken.None);
 
         fixture.Push.SentTo(endpoint).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Persisted_WhenBuildingTheNotificationFails_DoesNotThrow()
+    {
+        var chat = await ChatAsync();
+        await fixture.Seed.PushSubscriptionAsync(chat.Recipient);
+        GetProfiles failingProfiles = (_, _, _) => throw new InvalidOperationException("test");
+        var notifier = ActivatorUtilities.CreateInstance<MessageNotifier>(fixture.Factory.Services, failingProfiles);
+
+        await Should.NotThrowAsync(() => notifier.NotifyAsync(Event(chat), CancellationToken.None));
+    }
+
+    [Fact]
+    public void PushClient_GivesUpAfterTenSeconds()
+    {
+        var factory = fixture.Factory.Services.GetRequiredService<IHttpClientFactory>();
+
+        factory.CreateClient(nameof(IWebPushSender)).Timeout.ShouldBe(TimeSpan.FromSeconds(10));
     }
 
     private sealed record Chat(string Sender, string Recipient, string ConversationId, string MessageId);

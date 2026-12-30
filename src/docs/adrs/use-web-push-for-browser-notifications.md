@@ -29,6 +29,10 @@ Chat.API sends Web Push messages itself, signed with a VAPID key pair (RFC 8292)
 - **Best effort.** A `404` or `410` from the push service deletes that subscription. Other failures are logged.
   Push never fails or retries the consumer. A redelivered event may notify twice; the service worker's notification
   `tag` (the conversation id) collapses them.
+- **Bounded sends.** Sends run inside the consumer, so each request gives up after 10 seconds and a `429` is not
+  retried. A subscription is saved only for an `https` endpoint on port 443 under a browser push service host
+  (`fcm.googleapis.com`, `push.services.mozilla.com`, `notify.windows.com`, `push.apple.com`, or one listed in
+  `WebPush:AdditionalEndpointHosts`), so the server never posts to a host a user picked.
 
 Subscriptions are stored in `mt_doc_pushsubscriptiondocument`, one per push endpoint. When a browser signs into another
 account, its endpoint moves to that account.

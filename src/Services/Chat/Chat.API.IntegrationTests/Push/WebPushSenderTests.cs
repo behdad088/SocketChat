@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Push;
 using Chat.Storage.Documents;
@@ -19,7 +20,8 @@ public class WebPushSenderTests
         Auth = "tBHItJI5svbpez7KI4CCXg"
     };
 
-    private static readonly PushMessageOptions MessageOptions = new(TimeSpan.FromDays(1), "high", "01KX6WMD905AN68KKFWQVDNCHZ");
+    private static readonly PushMessageOptions MessageOptions =
+        new(TimeSpan.FromDays(1), "high", "01KX6WMD905AN68KKFWQVDNCHZ");
 
     [Theory]
     [InlineData(HttpStatusCode.Created, PushSendResult.Sent)]
@@ -49,6 +51,40 @@ public class WebPushSenderTests
         request.Headers.GetValues("Topic").ShouldBe([MessageOptions.Topic]);
     }
 
+    [Fact]
+    public async Task Send_WhenThePushServiceAsksToRetryLater_FailsWithoutWaiting()
+    {
+        var handler = new RecordingHandler(() => new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+        {
+            Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromHours(1)) }
+        });
+
+        var result = await SenderFor(handler).SendAsync(Subscription, "{}", MessageOptions, CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+
+        result.ShouldBe(PushSendResult.Failed);
+        handler.Requests.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Send_WhenThePushServiceTimesOut_Fails()
+    {
+        var handler = new RecordingHandler(() => throw new TaskCanceledException("test"));
+
+        var result = await SenderFor(handler).SendAsync(Subscription, "{}", MessageOptions, CancellationToken.None);
+
+        result.ShouldBe(PushSendResult.Failed);
+    }
+
+    [Fact]
+    public async Task Send_WhenCancelled_Throws()
+    {
+        var handler = new RecordingHandler(HttpStatusCode.Created);
+
+        await Should.ThrowAsync<OperationCanceledException>(() =>
+            SenderFor(handler).SendAsync(Subscription, "{}", MessageOptions, new CancellationToken(true)));
+    }
+
     private static WebPushSender SenderFor(HttpMessageHandler handler) => new(
         new HttpClient(handler),
         Options.Create(new WebPushOptions
@@ -59,14 +95,19 @@ public class WebPushSenderTests
         }),
         NullLogger<WebPushSender>.Instance);
 
-    private sealed class RecordingHandler(HttpStatusCode status) : HttpMessageHandler
+    private sealed class RecordingHandler(Func<HttpResponseMessage> respond) : HttpMessageHandler
     {
+        public RecordingHandler(HttpStatusCode status) : this(() => new HttpResponseMessage(status))
+        {
+        }
+
         public List<HttpRequestMessage> Requests { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             Requests.Add(request);
-            return Task.FromResult(new HttpResponseMessage(status));
+            return Task.FromResult(respond());
         }
     }
 }

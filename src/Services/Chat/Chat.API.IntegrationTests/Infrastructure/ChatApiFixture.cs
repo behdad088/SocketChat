@@ -87,6 +87,7 @@ public class ChatApiFixture : IAsyncLifetime
             .UseSetting("WebPush:PublicKey", TestWebPush.PublicKey)
             .UseSetting("WebPush:PrivateKey", TestWebPush.PrivateKey)
             .UseSetting("WebPush:Subject", TestWebPush.Subject)
+            .UseSetting("WebPush:AdditionalEndpointHosts:0", "push.test")
             .ConfigureTestServices(services =>
             {
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
