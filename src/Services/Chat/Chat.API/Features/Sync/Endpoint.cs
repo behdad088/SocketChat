@@ -11,6 +11,7 @@ public class Endpoint(
     IDocumentStore store,
     GetMessageChanges getMessageChanges,
     IPendingMessageCache pendingCache,
+    GetUserSettings getUserSettings,
     ILogger<Endpoint> logger) : Endpoint<Request, Response>
 {
     public const int ChangesLimit = 100;
@@ -31,9 +32,10 @@ public class Endpoint(
         var conversations = (await session.LoadManyAsync<ConversationDocument>(
                 ct, checkpoints.Select(checkpoint => checkpoint.ConversationId).ToArray()))
             .Where(conversation => conversation.Participants.Contains(callerId))
-            .Select(conversation => conversation.Id)
-            .ToHashSet();
-        var visible = checkpoints.Where(checkpoint => conversations.Contains(checkpoint.ConversationId)).ToList();
+            .ToDictionary(
+                conversation => conversation.Id,
+                conversation => conversation.Participants.First(participant => participant != callerId));
+        var visible = checkpoints.Where(checkpoint => conversations.ContainsKey(checkpoint.ConversationId)).ToList();
 
         Dictionary<string, PendingMessages> pending;
         try
@@ -59,9 +61,12 @@ public class Endpoint(
                 ct))
             .ToDictionary(change => change.ConversationId);
 
+        var receipts = await ReadReceipts.LoadAsync(
+            session, getUserSettings, callerId, visible.Select(c => conversations[c.ConversationId]).ToList(), ct);
+
         var response = checkpoints.Select(checkpoint =>
         {
-            if (!conversations.Contains(checkpoint.ConversationId))
+            if (!conversations.TryGetValue(checkpoint.ConversationId, out var peerId))
                 return new ConversationSync(checkpoint.ConversationId, ConversationSync.NotFound);
 
             var change = changes[checkpoint.ConversationId];
@@ -83,7 +88,8 @@ public class Endpoint(
                         message.MessageId, message.ConversationId, message.SenderId, message.Content,
                         message.RepliedTo, message.CreatedAt))
                     .ToList(),
-                change.IsComplete);
+                change.IsComplete,
+                receipts.VisiblePosition(peerId));
         }).ToList();
 
         await Send.OkAsync(new Response(response), ct);

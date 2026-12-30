@@ -26,7 +26,10 @@ public sealed record ConversationSync(
     [property: JsonPropertyName("pending_messages"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<PendingMessageResponse>? PendingMessages = null,
     [property: JsonPropertyName("is_complete"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    bool? IsComplete = null)
+    bool? IsComplete = null,
+    [property: JsonPropertyName("peer_last_read_message_id"),
+               JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? PeerLastReadMessageId = null)
 {
     public const string Ok = "ok";
     public const string NotFound = "not_found";

@@ -11,4 +11,8 @@ public interface IChatClient
     Task MessageUpdated(ChatMessageNotification notification);
 
     Task PresenceChanged(PresenceNotification notification);
+
+    Task ReadReceipt(ReadReceiptNotification notification);
+
+    Task SettingsUpdated(SettingsNotification notification);
 }

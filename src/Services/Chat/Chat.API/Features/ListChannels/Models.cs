@@ -27,7 +27,8 @@ public record ChannelItem(
     [property: JsonPropertyName("last_message_id")] string? LastMessageId,
     [property: JsonPropertyName("last_message_at")] DateTimeOffset? LastMessageAt,
     [property: JsonPropertyName("latest_message_body")] string? LatestMessageBody,
-    [property: JsonPropertyName("unread_count")] int UnreadCount);
+    [property: JsonPropertyName("unread_count")] int UnreadCount,
+    [property: JsonPropertyName("peer_last_read_message_id")] string? PeerLastReadMessageId);
 
 public record Peer(
     [property: JsonPropertyName("user_id")] string UserId,

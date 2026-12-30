@@ -15,6 +15,7 @@ NOTE: Event handling is idempotent and order-tolerant: an incoming event whose `
 | `mt_doc_conversationdocument`      | `Conversation`   | Stores conversation-level information shared by all participants. |
 | `mt_doc_messagedocument`           | `Message`        | Stores the messages sent in a conversation. |
 | `mt_doc_messageversiondocument`    | `MessageVersion` | Stores a snapshot of the message document for every content edit. |
+| `mt_doc_usersettingsdocument`      | `UserSettings`   | Per-user Chat settings. A user without a row has the defaults. |
 
 ## schema
 `mt_doc_profiledocument`
@@ -170,6 +171,25 @@ NOTE: Message documents use optimistic concurrency. Edits, deletes and reactions
 | UpdatedAt      | datetime | yes        | UTC timestamp of the last content edit                             |
 | IsEdited       | boolean  | no         | true if the content has been edited                                |
 | Version        | int      | no         | version number this snapshot corresponds to                        |
+
+# User Settings Document
+Chat-owned settings of one user. The row is created on the first change; a user without one has the defaults. It is
+written after loading it, with the `Version` check, so two devices changing the setting at once can't lose a write.
+
+## schema
+`mt_doc_usersettingsdocument`
+
+| Field        | Type    | IsNullable | description                                                     |
+|--------------|---------|------------|-----------------------------------------------------------------|
+| Id           | string  | no         | user id, example: `d9360022-d706-4670-bf05-6c7e0a043732`        |
+| ReadReceipts | boolean | no         | whether the user shares and sees read positions. Default `true` |
+| Version      | int     | no         | Marten numeric revision                                         |
+
+NOTE: Read receipts are reciprocal. A user sees the peer's read position (the peer's `LastReadMessageId` on the peer's
+own channel row) only while both have `ReadReceipts` on. The API returns it as `peer_last_read_message_id`, or null.
+
+**Access patterns**
+*  **Id**: load one user's settings, or several at once with the peers of a chat list page.
 
 # Data Deletion (PII)
 

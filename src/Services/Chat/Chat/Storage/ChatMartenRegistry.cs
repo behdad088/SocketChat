@@ -28,5 +28,9 @@ public class ChatMartenRegistry : MartenRegistry
                 index => index.Name = "mt_doc_messagedocument_idx_conversation_id_revision_id");
 
         For<MessageVersionDocument>();
+
+        For<UserSettingsDocument>()
+            .UseNumericRevisions(true)
+            .Metadata(metadata => metadata.Revision.MapTo(doc => doc.Version));
     }
 }
