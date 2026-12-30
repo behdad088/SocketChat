@@ -17,6 +17,8 @@ import type {
 
 export const HUB_PATH = '/hubs/chat'
 
+const RETRY_DELAYS_MS = [0, 2_000, 5_000, 10_000]
+
 const SERVER_CODES = [
   'invalid',
   'not_found',
@@ -76,7 +78,8 @@ export interface ChatHub {
 export function createChatHub(events: ChatHubEvents, accessToken: () => Promise<string>): ChatHub {
   const connection = new HubConnectionBuilder()
     .withUrl(HUB_PATH, { accessTokenFactory: accessToken })
-    .withAutomaticReconnect()
+    // The default policy stops after four attempts; the session restarts it after that too.
+    .withAutomaticReconnect({ nextRetryDelayInMilliseconds: ({ previousRetryCount }) => RETRY_DELAYS_MS[previousRetryCount] ?? 30_000 })
     .configureLogging(LogLevel.Warning)
     .build()
 

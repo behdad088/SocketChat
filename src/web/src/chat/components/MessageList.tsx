@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useMarkRead } from '../hooks/useMarkRead.ts'
+import { nextScrollTop, type ListSnapshot } from '../scroll.ts'
 import { useChatStore } from '../store/chatStore.ts'
 import { selectMessages, selectTick } from '../store/selectors.ts'
 import MessageBubble from './MessageBubble.tsx'
@@ -19,7 +20,7 @@ function MessageList({ conversationId }: { conversationId: string }) {
 
   const scroller = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
-  const restoreFromBottom = useRef<number | null>(null)
+  const previous = useRef<ListSnapshot | null>(null)
   const [atBottom, setAtBottom] = useState(true)
   const [olderFailed, setOlderFailed] = useState(false)
   const [toast, setToast] = useState<{ text: string; at: number } | null>(null)
@@ -33,16 +34,8 @@ function MessageList({ conversationId }: { conversationId: string }) {
   useMarkRead(conversationId, atBottom)
 
   const loadOlder = () => {
-    const element = scroller.current
-    if (!element || restoreFromBottom.current !== null) return
-    restoreFromBottom.current = element.scrollHeight - element.scrollTop
     setOlderFailed(false)
-    loadHistory(conversationId, true)
-      .catch(() => setOlderFailed(true))
-      .finally(() => {
-        // Nothing was added if the page came back empty or failed, so there is nothing to restore.
-        requestAnimationFrame(() => (restoreFromBottom.current = null))
-      })
+    loadHistory(conversationId, true).catch(() => setOlderFailed(true))
   }
 
   const onScroll = () => {
@@ -54,17 +47,20 @@ function MessageList({ conversationId }: { conversationId: string }) {
     if (element.scrollTop < EDGE_PX && hasOlder && !olderFailed) loadOlder()
   }
 
-  const newest = messages.at(-1)
   useLayoutEffect(() => {
     const element = scroller.current
     if (!element) return
-    if (restoreFromBottom.current !== null) {
-      element.scrollTop = element.scrollHeight - restoreFromBottom.current
-      restoreFromBottom.current = null
-    } else if (stickToBottom.current || newest?.senderId === me) {
-      element.scrollTop = element.scrollHeight
+    const newest = messages.at(-1)
+    const next: ListSnapshot = {
+      firstId: messages[0]?.id ?? null,
+      lastId: newest?.id ?? null,
+      lastFromMe: newest?.senderId === me,
+      scrollHeight: element.scrollHeight,
     }
-  }, [messages, newest, me])
+    const top = nextScrollTop(previous.current, next, element.scrollTop, stickToBottom.current)
+    if (top !== null) element.scrollTop = top
+    previous.current = next
+  }, [messages, me])
 
   return (
     <div className="chat-messages" ref={scroller} onScroll={onScroll}>

@@ -35,6 +35,7 @@ export function belongsTo(channel: Channel, list: ChatListName): boolean {
   return (channel.state === 'archived') === (list === 'archived')
 }
 
+// Replacing drops the list's rows that fell off the first page, but not a chat whose messages are held.
 export function channelsLoaded(
   state: ChatData,
   list: ChatListName,
@@ -44,7 +45,7 @@ export function channelsLoaded(
   const kept = replace
     ? Object.fromEntries(
         Object.entries(state.channels).filter(
-          ([id, channel]) => !belongsTo(channel, list) || id === state.openConversationId,
+          ([id, channel]) => !belongsTo(channel, list) || id === state.openConversationId || id in state.messages,
         ),
       )
     : state.channels
@@ -79,8 +80,7 @@ export function channelLoaded(state: ChatData, dto: ChannelItemDto): ChatData {
       lastMessageId: newest.id,
       lastMessageAt: newest.createdAt,
       latestMessageBody: newest.content,
-      unreadCount:
-        channel.unreadCount + (state.openConversationId === dto.conversation_id ? 0 : fromPeer),
+      unreadCount: channel.unreadCount + fromPeer,
     }
   }
   return { ...state, channels: { ...state.channels, [dto.conversation_id]: channel } }

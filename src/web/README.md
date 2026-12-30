@@ -1,66 +1,49 @@
 # SocketChat Web
 
-The SocketChat web frontend: a React 19 + TypeScript + Vite SPA. Currently
-ships the auth UI shell — `/login`, `/register`, `/forgot-password` (public)
-and `/` (protected, placeholder home page) — routed with `react-router-dom`.
-Forms are UI-only for now: submitting does nothing, and there's no real
-authentication yet.
+The SocketChat web frontend: a React 19 + TypeScript + Vite SPA. After sign-in it shows a two-pane chat: the chat
+list on the left, the open conversation on the right (one pane at a time below 720 px). It talks to Chat.API over
+REST (`/v1/chat`) and SignalR (`/hubs/chat`).
 
-To view the protected `/` page without a backend, set a fake token in the
-browser devtools console:
-
-```js
-localStorage.setItem('access_token', 'fake')
-```
-
-Any truthy value in `access_token` satisfies the route guard; removing it
-(or clearing localStorage) bounces you back to `/login`.
+- `src/auth` — sign-in, registration, tokens and cross-tab sign-out.
+- `src/chat/api` — the typed REST client and the hub client.
+- `src/chat/store` — one Zustand store; every rule is a pure reducer in `store/reducers`, unit tested.
+- `src/chat/session` — starts the hub for the signed-in user and catches up after a reconnect.
+- `src/chat/components` — the screens; they read selectors and call store actions.
 
 ## Commands
 
 - `npm run dev` — start the Vite dev server with HMR.
+- `npm test` — run the Vitest suite.
 - `npm run lint` — run Oxlint.
 - `npm run build` — type-check (`tsc -b`) and build for production into `dist/`.
 
-## Trying browser notifications
+With `npm run dev`, `/v1/chat` and `/hubs/chat` are proxied to `VITE_CHAT_PROXY_TARGET` (default
+`https://localhost:7064`, Chat.API in docker compose).
 
-Chat.API sends a Web Push notification for a new message when the recipient has no open tab. Service workers only
-run on HTTPS or `localhost`, so use `http://localhost:3000` (nginx) or the Vite dev server, not a LAN address.
-`docker-compose.override.yml` has a local-only VAPID key pair (`WebPush__PublicKey`, `WebPush__PrivateKey`,
-`WebPush__Subject`). Without those settings the server turns push off and the button says so.
+## Manual check
 
-1. `docker compose up` from `src/`.
-2. Sign in at `http://localhost:3000` as two users in two browsers (or a normal and a private window).
-3. In the first browser, click **Enable notifications** and allow them, then close that tab.
-4. There is no chat screen yet, so send the message from the second browser's devtools console. Open
-   `https://localhost:7064/hc` once in that browser to accept the dev certificate, then run this on
-   `http://localhost:3000` with the first user's id (in the first browser's console:
-   `JSON.parse(atob(localStorage.getItem('access_token').split('.')[1])).sub`):
+Service workers only run on HTTPS or `localhost`, so use `http://localhost:3000` (nginx) or the Vite dev server, not
+a LAN address. `docker-compose.override.yml` has a local-only VAPID key pair; without it the server turns push off
+and the notifications switch says so.
 
-   ```js
-   const token = localStorage.getItem('access_token')
-   const { id } = await (await fetch('/v1/chat/conversations', {
-     method: 'POST',
-     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-     body: JSON.stringify({ recipient_id: '<first user id>' }),
-   })).json()
-   const socket = new WebSocket(`wss://localhost:7064/hubs/chat?access_token=${token}`)
-   socket.onopen = () => {
-     socket.send(JSON.stringify({ protocol: 'json', version: 1 }) + '\x1e')
-     socket.send(JSON.stringify({ type: 1, target: 'SendMessage', arguments: [
-       { conversationId: id, content: 'test', repliedTo: null, correlationId: crypto.randomUUID() },
-     ] }) + '\x1e')
-   }
-   ```
+1. `docker compose up` from `src/`. Register two users and verify both emails (only verified emails can be found).
+2. Sign in as each user in a different browser (or a normal and a private window).
+3. **Start a chat:** in the first browser, type the second user's exact email in the search box and pick
+   "Start chat with …". The chat opens; it joins the list with its first message.
+4. **Send:** a message shows 🕓, then ✓ once saved, then ✓✓ when the other user reads it.
+5. **Edit, delete, react:** from the ⌄ menu on a message (long-press on a phone). Edit and delete work on your own
+   messages for 15 minutes. Reactions show under the bubble on both sides.
+6. **Read receipts:** turn them off in ⋮ on either side; ✓✓ no longer shows for either user. Turn them back on.
+7. **Mute and archive** from the ⌄ menu on a list row. A muted chat shows 🔕 and sends no notification. An archived
+   chat moves to the Archived folder, and a new message brings it back to the list.
+8. **Notifications:** turn them on in ⋮ and allow them, then close that tab. A message from the other user shows a
+   notification; clicking it opens that chat.
+9. **Reconnect:** turn the network off (devtools → Network → Offline). The banner shows "Reconnecting…". Send a
+   message, then turn the network back on: nothing is lost or shown twice, and messages sent meanwhile appear.
+10. **Sign out in one tab:** with the app open in two tabs of the same browser, signing out in one sends the other to
+    sign-in.
 
-   A system notification shows the sender's name and the first 100 characters.
-5. Mute the chat for the first user (`PATCH /v1/chat/channels/<second user id>` with `{ "state": "muted" }`) and send
-   again: no notification. Keep the first user's tab open: no notification either.
-
-Signing out deletes the browser's subscription on the server and unsubscribes it.
-
-With `npm run dev`, `/v1/chat` is proxied to `VITE_CHAT_PROXY_TARGET` (default `https://localhost:7064`, Chat.API
-in docker compose).
+Signing out deletes the browser's push subscription on the server and unsubscribes it.
 
 ## Vite template notes
 

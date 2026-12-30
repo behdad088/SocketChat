@@ -86,10 +86,12 @@ describe('messageReceived', () => {
     })
   })
 
-  it('does not count a message in the open chat as unread', () => {
-    const state = messageReceived({ ...withChannel(), openConversationId: 'C1' }, received(2))
+  it('counts a message in the open chat as unread until it is marked read', () => {
+    const open = messageReceived({ ...withChannel(), openConversationId: 'C1' }, received(2))
 
-    expect(state.channels.C1.unreadCount).toBe(0)
+    const left = { ...open, openConversationId: null }
+
+    expect(left.channels.C1.unreadCount).toBe(1)
   })
 
   it('does not count your own message as unread', () => {
