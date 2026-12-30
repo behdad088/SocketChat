@@ -50,7 +50,7 @@ public class Endpoint(
         }
 
         var items = page.Channels
-            .Select(channel => ToItem(
+            .Select(channel => ChannelItems.ToItem(
                 channel,
                 profiles.GetValueOrDefault(channel.PeerUserId),
                 online.Contains(channel.PeerUserId),
@@ -58,28 +58,4 @@ public class Endpoint(
             .ToList();
         await Send.OkAsync(new Response(items, page.Next is null ? null : ChannelCursor.Encode(page.Next)), ct);
     }
-
-    private static ChannelItem ToItem(
-        UserChannelDocument channel, ProfileDocument? profile, bool isOnline, string? peerLastRead) => new(
-        channel.ConversationId,
-        ToPeer(channel.PeerUserId, profile, isOnline),
-        ChannelStates.ToName(channel.State),
-        channel.IsPinned,
-        channel.LastReadMessageId,
-        channel.LastMessageId,
-        channel.LastMessageAt,
-        channel.LatestMessageBody,
-        channel.TotalUnreadMessages,
-        peerLastRead);
-
-    private static Peer ToPeer(string userId, ProfileDocument? profile, bool isOnline) => profile is null
-        ? new Peer(userId, null, ProfileNames.DeletedUser, null, true, false, null)
-        : new Peer(
-            userId,
-            profile.Username,
-            ProfileNames.DisplayName(profile),
-            profile.ProfilePicture,
-            false,
-            isOnline,
-            profile.LastOnline);
 }

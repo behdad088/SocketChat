@@ -11,6 +11,8 @@ public sealed record ProfileDocument
     public string? Lastname { get; init; }
     public string? DisplayName { get; init; }
     public required string Email { get; init; }
+    // Null for profiles saved before Chat tracked verification; those count as verified.
+    public bool? EmailConfirmed { get; init; }
     public string? PhoneNumber { get; init; }
     public string? ProfilePicture { get; init; }
     public bool? IsActive { get; init; }

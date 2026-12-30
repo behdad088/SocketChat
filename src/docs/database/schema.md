@@ -29,6 +29,7 @@ NOTE: Event handling is idempotent and order-tolerant: an incoming event whose `
 | Lastname       | string   | yes        | user lastname                                                                          |
 | DisplayName    | string   | yes        | If the display name is null, the app can pick firstname and lastname as display name   |
 | Email          | string   | no         | user email address                                                                     |
+| EmailConfirmed | boolean  | yes        | whether Identity has verified the email; null for profiles saved before it was tracked |
 | PhoneNumber    | string   | yes        | user phone number                                                                      |
 | ProfilePicture | string   | yes        | user profile picture                                                                   |
 | IsActive       | boolean  | yes        | whether the user account is active                                                     |
@@ -47,6 +48,9 @@ NOTE: Online status lives in Redis, not in this document. Chat.API keeps each hu
 **Access patterns**
 *  **Id**: Retrieve the profile document by user ID.
 *  **Ids**: Retrieve several profiles at once, for example to render the chat list.
+*  **Email**: Find a user by exact email, case-insensitive, to start a chat (`GET /v1/chat/users?email=`). Only profiles
+   that are not deleted and whose `EmailConfirmed` is not false are found; a null `EmailConfirmed` counts as verified.
+   Index `mt_doc_profiledocument_idx_email` on `lower(Email)`.
 
 # User Channel Document
 This table marks the channel between two users; it will be used to retrieve the conversation between two users. The table will be updated when a new conversation is created between two users.

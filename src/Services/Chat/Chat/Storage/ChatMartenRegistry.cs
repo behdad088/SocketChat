@@ -1,5 +1,6 @@
 using Chat.Storage.Documents;
 using Marten;
+using Marten.Schema;
 
 namespace Chat.Storage;
 
@@ -8,7 +9,12 @@ public class ChatMartenRegistry : MartenRegistry
     public ChatMartenRegistry()
     {
         For<ProfileDocument>()
-            .UseOptimisticConcurrency(true);
+            .UseOptimisticConcurrency(true)
+            .Index(doc => doc.Email, index =>
+            {
+                index.Casing = ComputedIndex.Casings.Lower;
+                index.Name = "mt_doc_profiledocument_idx_email";
+            });
         For<UserChannelDocument>()
             .UseNumericRevisions(true)
             .Metadata(metadata => metadata.Revision.MapTo(doc => doc.Version))

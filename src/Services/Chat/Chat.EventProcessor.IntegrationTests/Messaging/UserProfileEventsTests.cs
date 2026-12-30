@@ -25,8 +25,31 @@ public class UserProfileEventsTests(EventProcessorFixture fixture)
             Firstname = "Test",
             Lastname = "TestLastname",
             ProfilePicture = "https://test.com/test.png",
+            EmailConfirmed = true,
             Version = 0
         });
+    }
+
+    [Fact]
+    public async Task UserCreated_StoresWhetherTheEmailIsConfirmed()
+    {
+        var user = UserEventData.New(version: 0) with { EmailConfirmed = false };
+
+        await fixture.Consumed.WaitAsync(await fixture.Identity.PublishUserCreatedAsync(user));
+
+        (await fixture.LoadProfileAsync(user.Id)).ShouldNotBeNull().EmailConfirmed.ShouldBe(false);
+    }
+
+    [Fact]
+    public async Task UserUpdated_StoresWhetherTheEmailIsConfirmed()
+    {
+        var user = UserEventData.New(version: 0) with { EmailConfirmed = false };
+        await fixture.Consumed.WaitAsync(await fixture.Identity.PublishUserCreatedAsync(user));
+
+        await fixture.Consumed.WaitAsync(
+            await fixture.Identity.PublishUserUpdatedAsync(user with { EmailConfirmed = true, Version = 1 }));
+
+        (await fixture.LoadProfileAsync(user.Id)).ShouldNotBeNull().EmailConfirmed.ShouldBe(true);
     }
 
     [Fact]
