@@ -28,5 +28,5 @@ public sealed class JarOptions
 
     public TimeSpan RefillEvery { get; set; }
 
-    public bool IsValid => Capacity >= 1 && RefillEvery > TimeSpan.Zero;
+    public bool IsValid => Capacity >= 1 && RefillEvery >= TimeSpan.FromMilliseconds(1);
 }

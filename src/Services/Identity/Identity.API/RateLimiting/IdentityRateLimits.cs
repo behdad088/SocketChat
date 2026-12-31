@@ -12,19 +12,30 @@ public static class IdentityRateLimits
 
     public static IServiceCollection AddIdentityRateLimits(this IServiceCollection services, IConfiguration configuration)
     {
-        services.Configure<IdentityRateLimitOptions>(configuration.GetSection(IdentityRateLimitOptions.SectionName));
+        services.AddOptions<IdentityRateLimitOptions>()
+            .Bind(configuration.GetSection(IdentityRateLimitOptions.SectionName))
+            .Validate(
+                options => options.TokenPerMinute >= 1 && options.LoginNamePerMinute >= 1,
+                "RateLimits:TokenPerMinute and RateLimits:LoginNamePerMinute must be at least 1.")
+            .ValidateOnStart();
         services.AddSingleton<LoginNameRateLimiter>();
 
         // X-Forwarded-For is trusted only from the proxies listed here: a caller reaching Identity directly could
         // otherwise pick its own address and step around every per-address limit.
-        services.AddOptions<ForwardedHeadersOptions>().Configure<IConfiguration>((options, config) =>
-        {
-            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-            options.KnownIPNetworks.Clear();
-            options.KnownProxies.Clear();
-            foreach (var proxy in config.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [])
-                options.KnownProxies.Add(IPAddress.Parse(proxy));
-        });
+        services.AddOptions<ForwardedHeadersOptions>()
+            .Configure<IConfiguration>((options, config) =>
+            {
+                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+                options.KnownIPNetworks.Clear();
+                options.KnownProxies.Clear();
+                foreach (var proxy in KnownProxies(config))
+                    if (IPAddress.TryParse(proxy, out var address))
+                        options.KnownProxies.Add(address);
+            })
+            .Validate<IConfiguration>(
+                (_, config) => KnownProxies(config).All(proxy => IPAddress.TryParse(proxy, out IPAddress? _)),
+                "Every ForwardedHeaders:KnownProxies entry must be an IP address.")
+            .ValidateOnStart();
 
         services.AddRateLimiter(options =>
         {
@@ -58,6 +69,9 @@ public static class IdentityRateLimits
     private static void AddPerClientWindow(RateLimiterOptions options, string policy, int permitLimit) =>
         options.AddPolicy(policy, context =>
             RateLimitPartition.GetFixedWindowLimiter(ClientAddress(context), _ => Window(permitLimit)));
+
+    private static string[] KnownProxies(IConfiguration configuration) =>
+        configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
 
     private static string ClientAddress(HttpContext context) =>
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown";

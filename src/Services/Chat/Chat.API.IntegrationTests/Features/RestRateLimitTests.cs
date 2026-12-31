@@ -4,6 +4,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.RateLimiting;
+using Chat.Storage.Documents;
+using Marten;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -70,6 +72,21 @@ public class RestRateLimitTests(ChatApiFixture fixture) : IAsyncLifetime
             (await client.GetAsync("/v1/chat/channels")).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         (await client.GetAsync("/v1/chat/channels")).StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task RefusedRequest_DoesNotRunTheEndpoint()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        var peer = await fixture.Seed.ProfileAsync();
+        using var client = Client(caller);
+        for (var i = 0; i < 5; i++)
+            await client.GetAsync("/v1/chat/channels");
+
+        (await StartAsync(client, peer)).StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+
+        await using var session = _host.Services.GetRequiredService<IDocumentStore>().QuerySession();
+        (await session.LoadAsync<UserChannelDocument>(UserChannelDocument.CreateId(caller, peer))).ShouldBeNull();
     }
 
     [Fact]

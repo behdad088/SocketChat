@@ -8,7 +8,7 @@ public static class DependencyInjectionExtensions
             .Bind(configuration.GetSection(RateLimitOptions.SectionName))
             .Validate(
                 options => options.All().All(jar => jar.IsValid),
-                "Every rate limit needs a Capacity of at least 1 and a positive RefillEvery.")
+                "Every rate limit needs a Capacity of at least 1 and a RefillEvery of at least 1 ms.")
             .ValidateOnStart();
         services.AddSingleton<IRateLimiter, RedisRateLimiter>();
         return services;
