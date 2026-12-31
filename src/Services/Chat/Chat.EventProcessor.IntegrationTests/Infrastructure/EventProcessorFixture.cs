@@ -1,3 +1,4 @@
+using Chat.EventProcessor.ProfileSync;
 using Chat.Messaging;
 using Chat.Storage.Commands;
 using Chat.Storage.Documents;
@@ -42,6 +43,8 @@ public class EventProcessorFixture : IAsyncLifetime
 
     public PublishFaults PublishFaults { get; } = new();
 
+    public FakeIdentityUsers IdentityUsers { get; } = new();
+
     public async Task InitializeAsync()
     {
         await Task.WhenAll(_postgres.StartAsync(), _rabbitMq.StartAsync());
@@ -51,6 +54,9 @@ public class EventProcessorFixture : IAsyncLifetime
             "RabbitMQ__Uri", $"rabbitmq://{_rabbitMq.Hostname}:{_rabbitMq.GetMappedPublicPort(RabbitMqPort)}");
         Environment.SetEnvironmentVariable("RabbitMQ__Username", "rabbitmq");
         Environment.SetEnvironmentVariable("RabbitMQ__Password", "rabbitmq");
+        Environment.SetEnvironmentVariable("ProfileSync__IdentityBaseAddress", "http://localhost");
+        Environment.SetEnvironmentVariable("ProfileSync__ClientSecret", "test-secret");
+        Environment.SetEnvironmentVariable("ProfileSync__FirstDelay", "01:00:00");
 
         Factory = new WebApplicationFactory<Chat.EventProcessor.Program>().WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
@@ -65,6 +71,7 @@ public class EventProcessorFixture : IAsyncLifetime
                 services.AddSingleton<IChatEventPublisher>(provider => PublishFaults.Wrap(
                     ActivatorUtilities.CreateInstance<ChatEventPublisher>(
                         provider, "urn:socketchat:chat-eventprocessor")));
+                services.AddSingleton<IIdentityUsers>(IdentityUsers);
             }));
 
         // Starts the host, which binds the queues before any test publishes.
@@ -77,6 +84,20 @@ public class EventProcessorFixture : IAsyncLifetime
     {
         await using var session = Factory.Services.GetRequiredService<IDocumentStore>().QuerySession();
         return await session.LoadAsync<ProfileDocument>(userId);
+    }
+
+    public async Task ResetProfilesAsync()
+    {
+        await using var session = Factory.Services.GetRequiredService<IDocumentStore>().LightweightSession();
+        session.DeleteWhere<ProfileDocument>(_ => true);
+        await session.SaveChangesAsync();
+    }
+
+    public async Task StoreProfileAsync(ProfileDocument profile)
+    {
+        await using var session = Factory.Services.GetRequiredService<IDocumentStore>().LightweightSession();
+        session.Store(profile);
+        await session.SaveChangesAsync();
     }
 
     public async Task<(string ConversationId, string UserId, string PeerId)> StartConversationAsync()

@@ -1,5 +1,6 @@
 using Chat.EventProcessor.Configurations;
 using Chat.EventProcessor.Messaging;
+using Chat.EventProcessor.ProfileSync;
 using Chat.Storage;
 using FluentValidation;
 using Serilog;
@@ -23,6 +24,7 @@ var chatDbConnectionString = builder.Configuration.GetConnectionString("ChatDB")
 
 builder.Services.AddChatStorage(chatDbConnectionString);
 builder.Services.AddChatMessaging(builder.Configuration);
+builder.Services.AddProfileSync(builder.Configuration, builder.Environment);
 builder.Services.AddDefaultHealthChecks()
     .AddNpgSql(chatDbConnectionString, name: "postgres", tags: ["ready", "liveness"]);
 

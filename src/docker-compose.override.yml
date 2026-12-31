@@ -193,6 +193,7 @@ services:
       - ASPNETCORE_Kestrel__Certificates__Default__Password=dev
       - ASPNETCORE_Kestrel__Certificates__Default__Path=/app/certificates/chat-eventprocessor.pfx
       - ConnectionStrings__ChatDB=Host=chatDb;Port=5432;Database=ChatDb;User Id=postgres;Password=postgres
+      - ProfileSync__IdentityBaseAddress=https://identity.api:8081
       - RabbitMQ__Uri=rabbitmq://rabbitmq:5672
       - RabbitMQ__Username=socketchat
       - RabbitMQ__Password=socketchat
@@ -200,6 +201,8 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
     depends_on:
       chatDb:
+        condition: service_healthy
+      identity.api:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
