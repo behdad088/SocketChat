@@ -7,6 +7,7 @@ using MassTransit;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Testcontainers.PostgreSql;
 using Testcontainers.RabbitMq;
 
@@ -45,6 +46,9 @@ public class EventProcessorFixture : IAsyncLifetime
 
     public FakeIdentityUsers IdentityUsers { get; } = new();
 
+    public int RetryLimit =>
+        Factory.Services.GetRequiredService<IOptions<ConsumerRetryOptions>>().Value.RetryLimit;
+
     public async Task InitializeAsync()
     {
         await Task.WhenAll(_postgres.StartAsync(), _rabbitMq.StartAsync());
@@ -57,6 +61,9 @@ public class EventProcessorFixture : IAsyncLifetime
         Environment.SetEnvironmentVariable("ProfileSync__IdentityBaseAddress", "http://localhost");
         Environment.SetEnvironmentVariable("ProfileSync__ClientSecret", "test-secret");
         Environment.SetEnvironmentVariable("ProfileSync__FirstDelay", "01:00:00");
+        // Twelve fast retries: more than the eight an unexpected error gets.
+        for (var index = 0; index < 12; index++)
+            Environment.SetEnvironmentVariable($"ConsumerRetry__Intervals__{index}", "00:00:00.02");
 
         Factory = new WebApplicationFactory<Chat.EventProcessor.Program>().WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>

@@ -22,8 +22,10 @@ public static class ChatHubValidation
     public const int MaxEmojiLength = 32;
 
     public static IRuleBuilderOptions<T, string?> MustBeMessageContent<T>(this IRuleBuilder<T, string?> rule) =>
-        rule.Must(content => !string.IsNullOrWhiteSpace(content) && content.Length <= MaxContentLength)
-            .WithMessage($"Content must not be blank and at most {MaxContentLength} characters.");
+        rule.Must(content => !string.IsNullOrWhiteSpace(content)
+                             && content.Length <= MaxContentLength
+                             && !content.Contains('\0'))
+            .WithMessage($"Content must not be blank, hold a NUL character or exceed {MaxContentLength} characters.");
 }
 
 public sealed class SendMessageRequestValidator : AbstractValidator<SendMessageRequest>

@@ -22,7 +22,8 @@ public class EditDeleteMessageTests(ChatApiFixture fixture)
         ["lowercase conversation id"] = request => request with { ConversationId = request.ConversationId.ToLowerInvariant() },
         ["lowercase message id"] = request => request with { MessageId = request.MessageId.ToLowerInvariant() },
         ["blank content"] = request => request with { Content = "   " },
-        ["content over 4000 characters"] = request => request with { Content = new string('a', 4001) }
+        ["content over 4000 characters"] = request => request with { Content = new string('a', 4001) },
+        ["content with a NUL character"] = request => request with { Content = "te\0st" }
     };
 
     public static IEnumerable<object[]> InvalidEditNames => InvalidEdits.Keys.Select(name => new object[] { name });

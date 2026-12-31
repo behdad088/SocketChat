@@ -1,6 +1,5 @@
 using Chat.EventProcessor.Messaging.Identity;
 using Chat.Messaging;
-using FluentValidation;
 using MassTransit;
 using RabbitMQ.Client;
 using Shared.Configurations;
@@ -19,6 +18,7 @@ public static class DependencyInjectionExtensions
         services.AddSingleton<IIdentityEventHandler<UserUpdatedEvent>, UserUpdatedHandler>();
         services.AddSingleton<IIdentityEventHandler<UserDeletedEvent>, UserDeletedHandler>();
         services.AddChatEventPublisher("urn:socketchat:chat-eventprocessor");
+        services.AddConsumerRetry(configuration);
 
         // Host start waits until the queues are bound; Identity's fanout exchanges drop events that reach
         // them before a queue is bound.
@@ -56,12 +56,7 @@ public static class DependencyInjectionExtensions
                     endpoint.UseRawJsonDeserializer(RawSerializerOptions.AnyMessageType, isDefault: true);
                     endpoint.Bind(MessageCreatedEvent.ExchangeName, exchange => exchange.ExchangeType = ExchangeType.Fanout);
 
-                    endpoint.UseMessageRetry(retry =>
-                    {
-                        retry.Ignore<ValidationException>();
-                        retry.Incremental(
-                            MessageCreatedConsumer.RetryLimit, TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100));
-                    });
+                    endpoint.UseConsumerRetry(context);
 
                     endpoint.ConfigureConsumer<MessageCreatedConsumer>(context);
                 });
@@ -86,11 +81,7 @@ public static class DependencyInjectionExtensions
 
             // Each attempt runs in a new scope, so the consumer gets a new IDocumentSession and reloads the
             // profile after a ConcurrencyException or DocumentAlreadyExistsException.
-            endpoint.UseMessageRetry(retry =>
-            {
-                retry.Ignore<ValidationException>();
-                retry.Incremental(10, TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100));
-            });
+            endpoint.UseConsumerRetry(context);
 
             endpoint.ConfigureConsumer<IdentityEventConsumer<TEvent>>(context);
         });

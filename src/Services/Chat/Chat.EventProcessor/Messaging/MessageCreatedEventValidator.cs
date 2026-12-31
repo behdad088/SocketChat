@@ -11,6 +11,7 @@ public sealed class MessageCreatedEventValidator : AbstractValidator<MessageCrea
         RuleFor(e => e.ConversationId).NotEmpty();
         RuleFor(e => e.SenderId).NotEmpty();
         RuleFor(e => e.RecipientId).NotEmpty();
-        RuleFor(e => e.Content).NotEmpty();
+        // Postgres rejects a NUL character in jsonb, so the save could never succeed.
+        RuleFor(e => e.Content).NotEmpty().Must(content => !content.Contains('\0'));
     }
 }

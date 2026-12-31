@@ -22,7 +22,8 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
         ["no data"] = (CreatedType, _ => null),
         ["empty message id"] = (CreatedType, message => message with { MessageId = "" }),
         ["empty recipient id"] = (CreatedType, message => message with { RecipientId = "" }),
-        ["empty content"] = (CreatedType, message => message with { Content = "" })
+        ["empty content"] = (CreatedType, message => message with { Content = "" }),
+        ["content with a NUL character"] = (CreatedType, message => message with { Content = "te\0st" })
     };
 
     public static IEnumerable<object[]> InvalidEventNames => InvalidEvents.Keys.Select(name => new object[] { name });
@@ -138,7 +139,22 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
         var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
         var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId);
         // The first delivery plus RetryLimit retries: failing RetryLimit times leaves only the last attempt.
-        fixture.PersistFaults.FailTimes(message.MessageId, MessageCreatedConsumer.RetryLimit);
+        fixture.PersistFaults.FailTimes(message.MessageId, fixture.RetryLimit);
+
+        await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        (await ReadStatusAsync(processed)).ShouldBe(("persisted", message.MessageId));
+        await Task.Delay(SilenceWindow);
+        (await fixture.Identity.CountMessagesAsync(processed)).ShouldBe(0u);
+    }
+
+    [Fact]
+    public async Task MessageCreated_WhenTheSaveFailsMoreThanTenTimes_StillPersists()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId);
+        fixture.PersistFaults.FailTimes(message.MessageId, 11);
 
         await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
 
@@ -154,7 +170,7 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
         var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
         var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId);
         // The first delivery plus RetryLimit retries each save and then fail to publish persisted.
-        fixture.PublishFaults.FailPersistedTimes(message.MessageId, MessageCreatedConsumer.RetryLimit + 1);
+        fixture.PublishFaults.FailPersistedTimes(message.MessageId, fixture.RetryLimit + 1);
 
         var cloudEventId = await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
 
@@ -182,6 +198,23 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
         data.GetProperty("status").GetString().ShouldBe("failed");
         data.GetProperty("recipient_id").GetString().ShouldBe(chat.PeerId);
         data.GetProperty("reason").ValueKind.ShouldBe(JsonValueKind.Null);
+        await Task.Delay(SilenceWindow);
+        (await fixture.Identity.CountMessagesAsync(processed)).ShouldBe(0u);
+    }
+
+    [Fact]
+    public async Task MessageCreated_WhenTheSaveFailsUnexpectedly_PublishesFailedAfterEightRetries()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId);
+        fixture.PersistFaults.FailUnexpectedly(message.MessageId);
+
+        var cloudEventId = await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        var headers = (await fixture.Identity.WaitForErrorQueueAsync(Queue, cloudEventId)).ShouldNotBeNull();
+        Convert.ToInt32(headers[RetryCountHeader]).ShouldBe(8);
+        (await ReadStatusAsync(processed)).ShouldBe(("failed", message.MessageId));
         await Task.Delay(SilenceWindow);
         (await fixture.Identity.CountMessagesAsync(processed)).ShouldBe(0u);
     }

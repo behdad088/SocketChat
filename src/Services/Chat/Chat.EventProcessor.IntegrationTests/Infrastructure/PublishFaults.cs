@@ -25,7 +25,7 @@ public sealed class PublishFaults
         public Task PublishAsync<TEvent>(TEvent @event, CancellationToken ct) where TEvent : class, IChatEvent =>
             @event is MessageProcessedEvent { Status: MessageProcessedStatus.Persisted } processed
             && faults.TakeFailure(processed.MessageId)
-                ? throw new InvalidOperationException("test")
+                ? throw new TimeoutException("test")
                 : inner.PublishAsync(@event, ct);
     }
 }
