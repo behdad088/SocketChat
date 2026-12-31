@@ -1,4 +1,5 @@
 using Chat.Api.Redis;
+using Chat.Messaging;
 using Chat.Storage.Documents;
 using Marten;
 
@@ -16,7 +17,8 @@ public sealed partial class ChatHub
     private async Task<MessageState> FindMessageAsync(
         IQuerySession session, string conversationId, string messageId, CancellationToken ct)
     {
-        if (await session.LoadAsync<MessageDocument>(messageId, ct) is { } message)
+        var (message, isDown) = await TryLoadMessageAsync(session, messageId, ct);
+        if (message is not null)
             return message.ConversationId == conversationId ? MessageState.Saved : MessageState.Missing;
 
         bool isPending;
@@ -34,9 +36,24 @@ public sealed partial class ChatHub
             return MessageState.Pending;
 
         // The message can be saved, and its pending entry removed, between the first load and the pending check.
-        return await session.LoadAsync<MessageDocument>(messageId, ct) is { } saved &&
-               saved.ConversationId == conversationId
-            ? MessageState.Saved
-            : MessageState.Missing;
+        (var saved, isDown) = isDown ? (null, true) : await TryLoadMessageAsync(session, messageId, ct);
+        if (isDown)
+            throw HubErrors.Of(HubErrors.Unavailable);
+
+        return saved?.ConversationId == conversationId ? MessageState.Saved : MessageState.Missing;
+    }
+
+    private async Task<(MessageDocument? Message, bool IsDown)> TryLoadMessageAsync(
+        IQuerySession session, string messageId, CancellationToken ct)
+    {
+        try
+        {
+            return (await session.LoadAsync<MessageDocument>(messageId, ct), false);
+        }
+        catch (Exception exception) when (ConsumerRetryOptions.IsOutage(exception))
+        {
+            logger.LogWarning(exception, "Could not load message {MessageId}", messageId);
+            return (null, true);
+        }
     }
 }

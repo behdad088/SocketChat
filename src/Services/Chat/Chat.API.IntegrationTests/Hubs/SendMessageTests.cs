@@ -180,6 +180,70 @@ public class SendMessageTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task Send_WhenTheDatabaseIsDown_StaysPendingForACachedConversation()
+    {
+        await using var chat = await ChatAsync();
+        await SendAsync(chat.SenderConnection, Request(chat.ConversationId));
+        var queue = await fixture.Broker.BindQueueAsync(CreatedExchange);
+
+        SendMessageResult result;
+        using (fixture.Faults.FailDatabase())
+            result = await SendAsync(chat.SenderConnection, Request(chat.ConversationId));
+
+        using var json = await fixture.Broker.ReadJsonAsync(queue);
+        json.ShouldNotBeNull().RootElement.GetProperty("data").GetProperty("message_id").GetString()
+            .ShouldBe(result.MessageId);
+        (await Cache.IsPendingAsync(chat.ConversationId, result.MessageId)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Send_WhenTheDatabaseIsDown_AndTheConversationIsNotCached_FailsUnavailable()
+    {
+        await using var chat = await ChatAsync();
+
+        using (fixture.Faults.FailDatabase())
+            await SendAsync(chat.SenderConnection, Request(chat.ConversationId))
+                .ShouldFailWithAsync(HubErrors.Unavailable);
+    }
+
+    [Fact]
+    public async Task Send_FromANonParticipant_WithACachedConversation_FailsNotFound()
+    {
+        await using var chat = await ChatAsync();
+        await SendAsync(chat.SenderConnection, Request(chat.ConversationId));
+        await using var outsider = await ConnectAsync(await fixture.Seed.ProfileAsync());
+
+        using (fixture.Faults.FailDatabase())
+            await SendAsync(outsider, Request(chat.ConversationId)).ShouldFailWithAsync(HubErrors.NotFound);
+    }
+
+    [Fact]
+    public async Task Send_WhenTheDatabaseIsDown_ReplyingToAPendingMessage_Succeeds()
+    {
+        await using var chat = await ChatAsync();
+        var target = await SendAsync(chat.SenderConnection, Request(chat.ConversationId));
+
+        SendMessageResult result;
+        using (fixture.Faults.FailDatabase())
+            result = await SendAsync(
+                chat.SenderConnection, Request(chat.ConversationId) with { RepliedTo = target.MessageId });
+
+        result.MessageId.ShouldNotBe(target.MessageId);
+    }
+
+    [Fact]
+    public async Task Send_WhenTheDatabaseIsDown_ReplyingToASavedMessage_FailsUnavailable()
+    {
+        await using var chat = await ChatAsync();
+        var target = await fixture.Seed.MessageAsync(chat.ConversationId, chat.Recipient);
+        await SendAsync(chat.SenderConnection, Request(chat.ConversationId));
+
+        using (fixture.Faults.FailDatabase())
+            await SendAsync(chat.SenderConnection, Request(chat.ConversationId) with { RepliedTo = target })
+                .ShouldFailWithAsync(HubErrors.Unavailable);
+    }
+
+    [Fact]
     public async Task Send_AfterAPublishFailure_ResendPublishesTheSameId()
     {
         await using var chat = await ChatAsync();

@@ -2,9 +2,11 @@ using System.Collections.Concurrent;
 
 namespace Chat.API.IntegrationTests.Infrastructure;
 
-// Faults are keyed by conversation, so tests that share the fixture's hosts don't see each other's.
+// Faults are keyed by conversation, so tests that share the fixture's hosts don't see each other's. The database
+// fault is the exception: it fails every host's commands, which the collection's tests running one at a time allows.
 public sealed class ChatFaults
 {
+    private int _databaseDown;
     private readonly ConcurrentDictionary<string, byte> _pendingCache = new();
     private readonly ConcurrentDictionary<string, byte> _publish = new();
     private readonly ConcurrentDictionary<string, byte> _afterAdd = new();
@@ -19,6 +21,14 @@ public sealed class ChatFaults
     private readonly ConcurrentDictionary<string, Func<Task>> _beforeMessageChanges = new();
     private readonly ConcurrentDictionary<string, Func<CancellationToken, Task>> _beforePublish = new();
     private readonly ConcurrentDictionary<string, Func<CancellationToken, Task>> _afterMessageCommit = new();
+
+    public IDisposable FailDatabase()
+    {
+        Interlocked.Increment(ref _databaseDown);
+        return new Restore(() => Interlocked.Decrement(ref _databaseDown));
+    }
+
+    public bool DatabaseFails => Volatile.Read(ref _databaseDown) > 0;
 
     public void FailPendingCache(string conversationId) => _pendingCache[conversationId] = 0;
 
@@ -107,5 +117,10 @@ public sealed class ChatFaults
         _pendingCache.TryRemove(conversationId, out _);
         _publish.TryRemove(conversationId, out _);
         _afterAdd.TryRemove(conversationId, out _);
+    }
+
+    private sealed class Restore(Action restore) : IDisposable
+    {
+        public void Dispose() => restore();
     }
 }

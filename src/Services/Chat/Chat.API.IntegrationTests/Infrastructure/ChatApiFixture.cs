@@ -110,7 +110,11 @@ public class ChatApiFixture : IAsyncLifetime
                     ActivatorUtilities.CreateInstance<PresenceStore>(provider), Faults));
                 services.AddSingleton<IChatEventPublisher>(provider => new FaultyChatEventPublisher(
                     ActivatorUtilities.CreateInstance<ChatEventPublisher>(provider, "urn:socketchat:chat-api"), Faults));
-                services.ConfigureMarten(options => options.Listeners.Add(new MessageCommitListener(Faults)));
+                services.ConfigureMarten(options =>
+                {
+                    options.Listeners.Add(new MessageCommitListener(Faults));
+                    options.Logger(new DatabaseFaultLogger(Faults));
+                });
                 services.AddSingleton<ListConversationPeers>(provider =>
                 {
                     var query = provider.GetRequiredService<ListConversationPeersQuery>();

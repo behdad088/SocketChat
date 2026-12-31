@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Authentication;
+using Chat.Api.Redis;
 using Chat.Storage.Queries;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,18 @@ public class StartConversationTests(ChatApiFixture fixture)
         var channel = await fixture.Factory.Services.GetRequiredService<GetChannel>()(
             session, new GetChannelParameters(caller, recipient), CancellationToken.None);
         channel.ShouldBeOfType<GetChannelResult.Success>().Channel.ConversationId.ShouldBe(id);
+    }
+
+    [Fact]
+    public async Task Start_CachesTheParticipants()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        var recipient = await fixture.Seed.ProfileAsync();
+
+        var id = await ConversationIdAsync(await StartAsync(caller, recipient));
+
+        var cache = fixture.Factory.Services.GetRequiredService<IConversationMembershipCache>();
+        (await cache.GetAsync(id)).ShouldNotBeNull().ShouldBe([caller, recipient], ignoreOrder: true);
     }
 
     [Fact]

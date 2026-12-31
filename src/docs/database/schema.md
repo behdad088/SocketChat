@@ -116,6 +116,8 @@ This table stores the conversation channel information shared by all participant
 
 NOTE: The chat-list query reads last-activity time from the user channel documents, not from here; this copy is the conversation-level source of truth, kept for future-proofing (e.g. group conversations, where updating one conversation document beats fanning out to N channel rows per message). It also allows the denormalized `LastMessageAt` on channel rows to be repaired/backfilled if they drift.
 
+NOTE: Chat.API keeps a copy of `Participants` in Redis at `chat:conversation:{<conversationId>}` (a JSON array, 30-day TTL refreshed on each read), written when the conversation starts and whenever a send finds it missing. Participants never change, so the copy is never invalidated. The hub reads it first, so sends to a conversation it holds keep working while Postgres is down; a deleted recipient is then refused when the message is saved instead of when it is sent.
+
 NOTE: `LastMessageAt` is written on every message send, which makes this document a write hot spot for busy conversations. Like on the user channel document, it is only overwritten by a message whose ULID is greater than the stored `LastMessageId`. We use a patch/partial update (not full-document optimistic concurrency) for this field, or be prepared to retry on version conflicts.
 
 **Access patterns**

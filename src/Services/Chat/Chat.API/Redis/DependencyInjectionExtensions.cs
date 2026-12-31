@@ -16,6 +16,7 @@ public static class DependencyInjectionExtensions
 
         services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(options));
         services.AddSingleton<IPendingMessageCache, PendingMessageCache>();
+        services.AddSingleton<IConversationMembershipCache, ConversationMembershipCache>();
         return services;
     }
 }

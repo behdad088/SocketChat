@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Chat.EventProcessor.IntegrationTests.Infrastructure;
 using Chat.EventProcessor.Messaging;
+using Chat.Storage.Documents;
 using static Chat.EventProcessor.IntegrationTests.Infrastructure.IdentityEventPublisher;
 
 namespace Chat.EventProcessor.IntegrationTests.Messaging;
@@ -99,6 +100,26 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
         data.GetProperty("status").GetString().ShouldBe("rejected");
         data.GetProperty("reason").GetString().ShouldBe("not_allowed");
         data.GetProperty("recipient_id").GetString().ShouldBe(chat.PeerId);
+        (await fixture.LoadMessageAsync(message.MessageId)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task MessageCreated_ToADeletedRecipient_PublishesRejectedNotAllowed()
+    {
+        var chat = await fixture.StartConversationAsync();
+        await fixture.StoreProfileAsync(new ProfileDocument
+        {
+            Id = chat.PeerId, Username = string.Empty, Email = string.Empty, IsDeleted = true, Version = 1
+        });
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId);
+
+        await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        using var json = await fixture.Identity.ReadJsonAsync(processed);
+        var data = json.ShouldNotBeNull().RootElement.GetProperty("data");
+        data.GetProperty("status").GetString().ShouldBe("rejected");
+        data.GetProperty("reason").GetString().ShouldBe("not_allowed");
         (await fixture.LoadMessageAsync(message.MessageId)).ShouldBeNull();
     }
 
