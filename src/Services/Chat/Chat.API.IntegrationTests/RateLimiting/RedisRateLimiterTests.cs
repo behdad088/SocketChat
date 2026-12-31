@@ -76,19 +76,20 @@ public class RedisRateLimiterTests(ChatApiFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Take_KeepsFractionalTokens()
     {
-        var limiter = Limiter(new RateLimitOptions { Edit = Jar(2, TimeSpan.FromMilliseconds(400)) });
+        var limiter = Limiter(new RateLimitOptions { Edit = Jar(2, TimeSpan.FromSeconds(4)) });
         var user = NewUser();
         await limiter.TakeAsync(user, RateLimitedAction.Edit);
         await limiter.TakeAsync(user, RateLimitedAction.Edit);
 
-        // 600 ms at one token per 400 ms: 1.5 tokens, so one take and then half an interval's wait.
-        await Task.Delay(600);
+        // 6 s at one token per 4 s: 1.5 tokens, so one take leaves half a token and a wait of about 2 s. A jar that
+        // dropped the fraction would wait the whole 4 s.
+        await Task.Delay(TimeSpan.FromSeconds(6));
 
         (await limiter.TakeAsync(user, RateLimitedAction.Edit)).IsAllowed.ShouldBeTrue();
         var refused = await limiter.TakeAsync(user, RateLimitedAction.Edit);
         refused.IsAllowed.ShouldBeFalse();
         refused.RetryAfter.ShouldBeGreaterThan(TimeSpan.Zero);
-        refused.RetryAfter.ShouldBeLessThanOrEqualTo(TimeSpan.FromMilliseconds(400));
+        refused.RetryAfter.ShouldBeLessThanOrEqualTo(TimeSpan.FromMilliseconds(2500));
     }
 
     [Fact]
