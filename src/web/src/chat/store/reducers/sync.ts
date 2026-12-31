@@ -96,9 +96,13 @@ function isUnconfirmed(entry: OutboxEntry): boolean {
   return entry.messageId === null
 }
 
+// A send refused for its rate was never reserved, so resending it would be charged again; it waits for Retry.
 export function unconfirmedSends(state: ChatData, now: number): OutboxEntry[] {
   return Object.values(state.outbox).filter(
-    (entry) => isUnconfirmed(entry) && now - entry.startedAt < CORRELATION_WINDOW_MS,
+    (entry) =>
+      isUnconfirmed(entry) &&
+      now - entry.startedAt < CORRELATION_WINDOW_MS &&
+      state.messages[entry.conversationId]?.byId[entry.tempId]?.failureReason !== 'rate_limited',
   )
 }
 

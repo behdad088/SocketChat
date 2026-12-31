@@ -11,7 +11,7 @@ import {
 } from './messages.ts'
 
 // Only these mean the send may still go through; every other code is the server refusing it.
-const RETRYABLE: readonly HubErrorCode[] = ['unavailable', 'disconnected', 'unknown']
+const RETRYABLE: readonly HubErrorCode[] = ['unavailable', 'disconnected', 'unknown', 'rate_limited']
 
 function heldId(entry: OutboxEntry): string {
   return entry.messageId ?? entry.tempId
@@ -89,7 +89,8 @@ export function sendFailed(state: ChatData, correlationId: string, code: HubErro
   const entry = state.outbox[correlationId]
   if (!entry) return state
   if (RETRYABLE.includes(code)) {
-    return updateHeld(state, entry, (message) => ({ ...message, status: 'failed', failureReason: undefined }))
+    const failureReason = code === 'rate_limited' ? code : undefined
+    return updateHeld(state, entry, (message) => ({ ...message, status: 'failed', failureReason }))
   }
   const next = updateHeld(state, entry, (message) => ({ ...message, status: 'rejected', failureReason: code }))
   return withoutEntry(next, correlationId)

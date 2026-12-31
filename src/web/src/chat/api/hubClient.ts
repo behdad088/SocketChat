@@ -28,6 +28,7 @@ const SERVER_CODES = [
   'not_saved_yet',
   'conflict',
   'unavailable',
+  'rate_limited',
 ] as const
 
 export type HubErrorCode = (typeof SERVER_CODES)[number] | 'disconnected' | 'unknown'
@@ -47,6 +48,7 @@ const ERROR_TEXT: Partial<Record<HubErrorCode, string>> = {
   deleted: 'This message was deleted',
   unavailable: 'Chat is unavailable. Try again.',
   disconnected: 'Chat is unavailable. Try again.',
+  rate_limited: "You're doing that too fast. Wait a moment.",
 }
 
 export function hubErrorText(code: HubErrorCode): string {

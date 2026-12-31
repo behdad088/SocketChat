@@ -120,6 +120,7 @@ function MessageBubble({ message, own, tick, onRetry, onError }: MessageBubblePr
       {own && tick === 'failed' && correlationId && (
         <p className="chat-bubble-failure">
           Not sent ·{' '}
+          {message.failureReason === 'rate_limited' && <>You're sending messages too fast. ·{' '}</>}
           <button type="button" className="chat-link-button" onClick={() => onRetry(correlationId)}>
             Retry
           </button>

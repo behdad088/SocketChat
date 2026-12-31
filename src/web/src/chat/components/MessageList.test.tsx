@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyChatData } from '../model.ts'
 import { channelLoaded } from '../store/reducers/channels.ts'
 import { historyLoaded } from '../store/reducers/messages.ts'
+import { sendFailed, sendStarted } from '../store/reducers/outbox.ts'
 import { channelDto, messageDto, messageId, seedChat } from '../../test/chatFixtures.ts'
 import Conversation from './Conversation.tsx'
 import MessageList from './MessageList.tsx'
@@ -53,6 +54,24 @@ describe('MessageList', () => {
     expect(screen.getByLabelText('Sent')).toBeDefined()
     expect(screen.getByText('edited')).toBeDefined()
     expect(screen.getByText('This message was deleted')).toBeDefined()
+  })
+
+  it('shows a rate-limited send with its reason and Retry', () => {
+    const withChannel = channelLoaded({ ...emptyChatData, me: 'me' }, channelDto({ conversation_id: 'C1' }))
+    const started = sendStarted(withChannel, {
+      correlationId: 'corr-1',
+      conversationId: 'C1',
+      content: 'Too fast',
+      tempId: 'local:corr-1',
+      messageId: null,
+      startedAt: Date.now(),
+    })
+    const state = sendFailed(started, 'corr-1', 'rate_limited')
+    seedChat({ channels: state.channels, messages: state.messages, outbox: state.outbox })
+    render(<MessageList conversationId="C1" />)
+
+    expect(screen.getByText("You're sending messages too fast.", { exact: false })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined()
   })
 
   it('shows a deleted peer as Deleted user and disables the composer', () => {
