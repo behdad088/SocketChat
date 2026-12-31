@@ -4,6 +4,7 @@ using Duende.IdentityServer.Models;
 using Duende.IdentityServer.Services;
 using Duende.IdentityServer.Stores;
 using Identity.API.Models;
+using Identity.API.RateLimiting;
 using Identity.API.Services.EmailService;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -27,6 +28,7 @@ public class Index : PageModel
     private readonly IAuthenticationSchemeProvider _schemeProvider;
     private readonly IIdentityProviderStore _identityProviderStore;
     private readonly IVerificationEmailService _verificationEmailService;
+    private readonly LoginNameRateLimiter _loginNames;
     
     public ViewModel View { get; set; } = default!;
 
@@ -39,8 +41,10 @@ public class Index : PageModel
         IEventService events,
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
-        IVerificationEmailService verificationEmailService)
+        IVerificationEmailService verificationEmailService,
+        LoginNameRateLimiter loginNames)
     {
+        _loginNames = loginNames;
         _userManager = userManager;
         _signInManager = signInManager;
         _interaction = interaction;
@@ -100,6 +104,9 @@ public class Index : PageModel
 
         if (ModelState.IsValid)
         {
+            if (!_loginNames.TryTake(LoginNameScope.SignIn, Input.Username))
+                return StatusCode(StatusCodes.Status429TooManyRequests);
+
             var user = await _userManager.FindByNameAsync(Input.Username!);
 
             if (user == null)

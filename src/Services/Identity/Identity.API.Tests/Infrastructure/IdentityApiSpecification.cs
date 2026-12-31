@@ -11,6 +11,7 @@ public class IdentityApiSpecification : IAsyncLifetime
     public TestVerificationEmailService TestEmail { get; private set; } = null!;
     public string PostgresConnectionString => _postgresConnectionString!;
     public string RabbitMqAmqpUri => _webApiContainer.RabbitMqAmqpUri;
+    public string RabbitMqUri => _rabbitMqUri!;
 
     public async Task InitializeAsync()
     {

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using Duende.IdentityServer;
+using Identity.API.RateLimiting;
 using Identity.API.Services.Account;
 using Microsoft.AspNetCore.Mvc;
 
@@ -79,8 +80,11 @@ public static class AccountEndpoints
     }
 
     private static async Task<IResult> ForgotPasswordAsync(
-        ForgotPasswordRequest request, IAccountService accountService)
+        ForgotPasswordRequest request, IAccountService accountService, LoginNameRateLimiter loginNames)
     {
+        if (!loginNames.TryTake(LoginNameScope.ForgotPassword, request.Email))
+            return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+
         await accountService.ForgotPasswordAsync(request.Email, request.ReturnUrl);
         return Results.Ok(new MessageResponse("If that email exists, a password reset link has been sent."));
     }

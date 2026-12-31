@@ -1,4 +1,3 @@
-using System.Threading.RateLimiting;
 using Duende.IdentityServer;
 using Microsoft.AspNetCore.DataProtection;
 using Duende.IdentityServer.Services;
@@ -10,9 +9,9 @@ using Identity.API.Services.EmailService;
 using Identity.API.Endpoints;
 using Identity.API.Messaging;
 using Identity.API.Middlewares;
+using Identity.API.RateLimiting;
 using Identity.API.Services.Account;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 
@@ -28,64 +27,7 @@ internal static class HostingExtensions
             options.Conventions.AddPageRoute("/Account/ResetPassword/Index", "/Account/reset-password");
         });
 
-        builder.Services.AddRateLimiter(options =>
-        {
-            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddFixedWindowLimiter("login", o =>
-            {
-                o.PermitLimit = 10;
-                o.Window = TimeSpan.FromMinutes(1);
-                o.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-                o.QueueLimit = 0;
-            });
-            options.AddFixedWindowLimiter("register", o =>
-            {
-                o.PermitLimit = 5;
-                o.Window = TimeSpan.FromMinutes(1);
-                o.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-                o.QueueLimit = 0;
-            });
-            options.AddFixedWindowLimiter("forgot-password", o =>
-            {
-                o.PermitLimit = 5;
-                o.Window = TimeSpan.FromMinutes(1);
-                o.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-                o.QueueLimit = 0;
-            });
-            options.AddFixedWindowLimiter("reset-password", o =>
-            {
-                o.PermitLimit = 10;
-                o.Window = TimeSpan.FromMinutes(1);
-                o.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-                o.QueueLimit = 0;
-            });
-            options.AddFixedWindowLimiter("email-verification", o =>
-            {
-                o.PermitLimit = 10;
-                o.Window = TimeSpan.FromMinutes(1);
-                o.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-                o.QueueLimit = 0;
-            });
-            options.AddFixedWindowLimiter("profile", o =>
-            {
-                o.PermitLimit = 10;
-                o.Window = TimeSpan.FromMinutes(1);
-                o.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-                o.QueueLimit = 0;
-            });
-            // Per client: the limiter runs before authentication, so a shared window would let
-            // anonymous requests block every user's deletion.
-            options.AddPolicy("delete-account", context =>
-                RateLimitPartition.GetFixedWindowLimiter(
-                    context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                    _ => new FixedWindowRateLimiterOptions
-                    {
-                        PermitLimit = 5,
-                        Window = TimeSpan.FromMinutes(1),
-                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                        QueueLimit = 0
-                    }));
-        });
+        builder.Services.AddIdentityRateLimits(builder.Configuration);
         builder.Services.AddMailTrapServicesApiClient(builder.Configuration);
 
         builder.Services.AddDbContext<ApplicationDbContext>(options =>
@@ -154,6 +96,7 @@ internal static class HostingExtensions
 
     public static WebApplication ConfigurePipeline(this WebApplication app)
     {
+        app.UseForwardedHeaders();
         app.UseSerilogRequestLogging();
 
         if (app.Environment.IsDevelopment())
@@ -164,6 +107,7 @@ internal static class HostingExtensions
         app.UseStaticFiles();
         app.UseRouting();
         app.UseRateLimiter();
+        app.UseMiddleware<PasswordGrantRateLimitMiddleware>();
         app.UseMiddleware<UserInfoVersionMiddleware>();
         app.UseIdentityServer();
         app.UseAuthorization();
