@@ -4,6 +4,7 @@ using Chat.Api.Hubs;
 using Chat.Api.Messaging;
 using Chat.Api.Presence;
 using Chat.Api.Push;
+using Chat.Api.RateLimiting;
 using Chat.Api.Redis;
 using Chat.Storage;
 using Microsoft.Extensions.Options;
@@ -29,6 +30,7 @@ var redisConnectionString = builder.Configuration.GetConnectionString("Redis")
 
 builder.Services.AddChatStorage(chatDbConnectionString);
 builder.Services.AddChatRedis(redisConnectionString);
+builder.Services.AddChatRateLimits(builder.Configuration);
 builder.Services.AddChatHub();
 builder.Services.AddChatPresence(builder.Configuration);
 builder.Services.AddChatPush(builder.Configuration);
