@@ -82,6 +82,35 @@ public class DeleteUserDataCommandTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task Delete_DeletesThePushSubscriptionsAndSettings()
+    {
+        var userId = await CreateProfileAsync(version: 1);
+        var otherId = Guid.NewGuid().ToString();
+        await StorePushAndSettingsAsync(userId, otherId);
+
+        await DeleteAsync(userId, version: 2);
+
+        await using var query = fixture.Store.QuerySession();
+        (await query.Query<PushSubscriptionDocument>().Where(s => s.UserId == userId).CountAsync()).ShouldBe(0);
+        (await query.LoadAsync<UserSettingsDocument>(userId)).ShouldBeNull();
+        (await query.Query<PushSubscriptionDocument>().Where(s => s.UserId == otherId).CountAsync()).ShouldBe(1);
+        (await query.LoadAsync<UserSettingsDocument>(otherId)).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task Delete_WithAStaleVersion_KeepsThePushSubscriptionsAndSettings()
+    {
+        var userId = await CreateProfileAsync(version: 5);
+        await StorePushAndSettingsAsync(userId, Guid.NewGuid().ToString());
+
+        (await DeleteAsync(userId, version: 3)).ShouldBeOfType<DeleteUserDataResult.Ignored>();
+
+        await using var query = fixture.Store.QuerySession();
+        (await query.Query<PushSubscriptionDocument>().Where(s => s.UserId == userId).CountAsync()).ShouldBe(2);
+        (await query.LoadAsync<UserSettingsDocument>(userId)).ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task Delete_Twice_IsANoOp()
     {
         var userId = await CreateProfileAsync(version: 1);
@@ -129,6 +158,28 @@ public class DeleteUserDataCommandTests(PostgresFixture fixture)
         await SetLastOnlineAsync(userId);
 
         (await LoadProfileAsync(userId))!.LastOnline.ShouldBeNull();
+    }
+
+    private async Task StorePushAndSettingsAsync(string userId, string otherId)
+    {
+        await using var session = fixture.Store.LightweightSession();
+        foreach (var owner in new[] { userId, userId, otherId })
+        {
+            var endpoint = $"https://push.test/{Guid.NewGuid()}";
+            session.Store(new PushSubscriptionDocument
+            {
+                Id = PushSubscriptionDocument.CreateId(endpoint),
+                UserId = owner,
+                Endpoint = endpoint,
+                P256dh = "p256dh",
+                Auth = "auth",
+                CreatedAt = DeletedAt.AddDays(-1)
+            });
+        }
+
+        session.Store(new UserSettingsDocument { Id = userId, ReadReceipts = false, Version = 1 });
+        session.Store(new UserSettingsDocument { Id = otherId, ReadReceipts = false, Version = 1 });
+        await session.SaveChangesAsync();
     }
 
     private static UserChannelDocument NewChannel(string userId, string peerId, string conversationId) => new()

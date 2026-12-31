@@ -43,6 +43,9 @@ public class DeleteUserDataCommand
         else
             session.Store(tombstone);
 
+        session.DeleteWhere<PushSubscriptionDocument>(subscription => subscription.UserId == parameters.UserId);
+        session.Delete<UserSettingsDocument>(parameters.UserId);
+
         return new DeleteUserDataResult.Applied();
     }
 }
