@@ -212,6 +212,17 @@ public class MessageProcessedConsumerTests(ChatApiFixture fixture)
         (await fixture.Broker.WaitForErrorQueueAsync(Queue, messageId)).ShouldNotBeNull();
     }
 
+    [Fact]
+    public async Task DeadLetteredEventsExpireAfterSevenDays()
+    {
+        var sevenDays = TimeSpan.FromDays(7);
+        var cloudEventId = await fixture.Broker.PublishAsync(Exchange, ProcessedType, data: null);
+
+        (await fixture.Broker.WaitForErrorQueueAsync(Queue, cloudEventId)).ShouldNotBeNull();
+        (await fixture.Broker.HasMessageTtlAsync($"{Queue}_error", sevenDays)).ShouldBeTrue();
+        (await fixture.Broker.HasMessageTtlAsync(Queue, sevenDays)).ShouldBeFalse();
+    }
+
     private IPendingMessageCache Cache => fixture.Factory.Services.GetRequiredService<IPendingMessageCache>();
 
     private async Task<MessageCreatedEvent> AddPendingAsync(string sender)

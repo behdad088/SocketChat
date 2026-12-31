@@ -34,6 +34,8 @@ public class EventProcessorFixture : IAsyncLifetime
 
     public string PostgresConnectionString => _postgres.GetConnectionString();
 
+    public Uri RabbitMqUri => new($"rabbitmq://{_rabbitMq.Hostname}:{_rabbitMq.GetMappedPublicPort(RabbitMqPort)}");
+
     public IdentityEventPublisher Identity { get; private set; } = null!;
 
     public ConsumedMessages Consumed { get; } = new();
@@ -55,7 +57,7 @@ public class EventProcessorFixture : IAsyncLifetime
 
         Environment.SetEnvironmentVariable("ConnectionStrings__ChatDB", PostgresConnectionString);
         Environment.SetEnvironmentVariable(
-            "RabbitMQ__Uri", $"rabbitmq://{_rabbitMq.Hostname}:{_rabbitMq.GetMappedPublicPort(RabbitMqPort)}");
+            "RabbitMQ__Uri", RabbitMqUri.OriginalString);
         Environment.SetEnvironmentVariable("RabbitMQ__Username", "rabbitmq");
         Environment.SetEnvironmentVariable("RabbitMQ__Password", "rabbitmq");
         Environment.SetEnvironmentVariable("ProfileSync__IdentityBaseAddress", "http://localhost");
