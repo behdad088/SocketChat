@@ -47,8 +47,10 @@ public sealed class ChatSeed(IServiceProvider services)
     {
         var endpoint = $"https://push.test/{Guid.NewGuid():N}";
         await using var session = Store.LightweightSession();
-        services.GetRequiredService<SavePushSubscription>()(
-            session, new SavePushSubscriptionParameters(userId, endpoint, "p256dh", "auth", DateTimeOffset.UtcNow));
+        await services.GetRequiredService<SavePushSubscription>()(
+            session,
+            new SavePushSubscriptionParameters(userId, endpoint, "p256dh", "auth", DateTimeOffset.UtcNow),
+            CancellationToken.None);
         await session.SaveChangesAsync();
         return endpoint;
     }
