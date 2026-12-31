@@ -5,6 +5,7 @@ namespace Chat.Api.Features.GetMessages;
 public sealed class Request
 {
     [BindFrom("ConversationId")]
+    [RouteParam]
     public string ConversationId { get; init; } = null!;
 
     [BindFrom("before")]

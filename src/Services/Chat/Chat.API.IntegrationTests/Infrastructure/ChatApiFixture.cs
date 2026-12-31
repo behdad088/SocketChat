@@ -210,6 +210,16 @@ public class ChatApiFixture : IAsyncLifetime
         }
     }
 
+    public async Task<IReadOnlyList<(string Queue, int Prefetch)>> ListConsumersAsync()
+    {
+        var result = await _rabbitMq.ExecAsync(
+            ["rabbitmqctl", "list_consumers", "--quiet", "--no-table-headers", "queue_name", "prefetch_count"]);
+        return result.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split('\t'))
+            .Select(columns => (columns[0], int.Parse(columns[1])))
+            .ToList();
+    }
+
     public HttpClient CreateClient(string? token = null)
     {
         var client = Factory.CreateClient();

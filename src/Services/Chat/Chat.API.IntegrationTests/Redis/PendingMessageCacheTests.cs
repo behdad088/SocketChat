@@ -264,7 +264,7 @@ public class PendingMessageCacheTests(ChatApiFixture fixture) : IAsyncLifetime
 
         reserved.ShouldBe(candidate);
         (await Redis.KeyTimeToLiveAsync($"chat:correlation:{sender}:test"))!.Value
-            .ShouldBeInRange(TimeSpan.FromMinutes(10) - TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(10));
+            .ShouldBeInRange(TimeSpan.FromMinutes(30) - TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(30));
     }
 
     [Fact]

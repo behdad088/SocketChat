@@ -20,6 +20,39 @@ public class ProfileSyncRoundTests(EventProcessorFixture fixture) : IAsyncLifeti
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
+    public async Task Round_ResolvesTheClientEachRound()
+    {
+        var resolutions = 0;
+        var round = RoundWith(_ =>
+        {
+            Interlocked.Increment(ref resolutions);
+            return fixture.IdentityUsers;
+        });
+
+        await round.RunAsync(CancellationToken.None);
+        await round.RunAsync(CancellationToken.None);
+
+        resolutions.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Round_WhenTheCursorDoesNotAdvance_Stops()
+    {
+        var id = Guid.NewGuid().ToString();
+        await fixture.StoreProfileAsync(new ProfileDocument
+        {
+            Id = id, Username = "test.user", Email = "test@test.com", Version = 1
+        });
+        var round = RoundWith(_ => new StuckIdentityUsers());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var result = await round.RunAsync(timeout.Token);
+
+        result.Erased.ShouldBe(0);
+        (await fixture.LoadProfileAsync(id))!.IsDeleted.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task CreatesProfilesMissingFromChat()
     {
         var user = Record(version: 0);
@@ -266,5 +299,25 @@ public class ProfileSyncRoundTests(EventProcessorFixture fixture) : IAsyncLifeti
         await new DeleteUserDataCommand().Execute(
             session, new DeleteUserDataParameters(id, version, DateTimeOffset.UtcNow), CancellationToken.None);
         await session.SaveChangesAsync();
+    }
+
+    private ProfileSyncRound RoundWith(Func<IServiceProvider, IIdentityUsers> identityUsers)
+    {
+        var scopes = new ServiceCollection().AddScoped(identityUsers).BuildServiceProvider();
+        return ActivatorUtilities.CreateInstance<ProfileSyncRound>(
+            fixture.Factory.Services, scopes.GetRequiredService<IServiceScopeFactory>());
+    }
+
+    // Every page points past itself to the same cursor.
+    private sealed class StuckIdentityUsers : IIdentityUsers
+    {
+        public Task<IdentityUserPage> ListAsync(string? after, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(new IdentityUserPage([], "stuck"));
+        }
+
+        public Task<IReadOnlyList<IdentityUserRecord>> QueryAsync(IReadOnlyCollection<string> ids, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<IdentityUserRecord>>([]);
     }
 }

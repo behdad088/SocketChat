@@ -10,12 +10,14 @@ namespace Chat.Api.Redis;
 // | chat:pending:{<conversationId>}:msg:<messageId>        | string | MessageCreatedEvent | 24 h                   |
 // | chat:pending:{<conversationId>}:published:<messageId>  | string | 1 once published    | 24 h                   |
 // | chat:pending:{<conversationId>}:publishing:<messageId> | string | attempts publishing | 24 h, refreshed on add |
-// | chat:correlation:<senderId>:<correlationId>            | string | MessageCreatedEvent | 10 min                 |
+// | chat:correlation:<senderId>:<correlationId>            | string | MessageCreatedEvent | 30 min                 |
 // The braces are literal: a Redis Cluster hash tag, so one conversation's keys share a slot for MULTI and scripts.
 public sealed class PendingMessageCache(IConnectionMultiplexer redis) : IPendingMessageCache
 {
     public static readonly TimeSpan PendingTtl = TimeSpan.FromHours(24);
-    public static readonly TimeSpan CorrelationTtl = TimeSpan.FromMinutes(10);
+    // Longer than the consumer's 14-minute retry ceiling, so a retry after "failed" keeps the message id and the
+    // EventProcessor dedupes a message that was saved after all.
+    public static readonly TimeSpan CorrelationTtl = TimeSpan.FromMinutes(30);
 
     private const string ReserveScript = """
         local stored = redis.call('GET', KEYS[1])

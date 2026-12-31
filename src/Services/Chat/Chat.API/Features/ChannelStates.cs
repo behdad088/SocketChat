@@ -26,7 +26,4 @@ public static class ChannelStates
         };
         return parsed;
     }
-
-    public static bool IsUppercaseUlid(string? value) =>
-        Ulid.TryParse(value, out var ulid) && ulid.ToString() == value;
 }

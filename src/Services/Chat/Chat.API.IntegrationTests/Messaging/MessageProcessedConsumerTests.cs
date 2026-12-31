@@ -29,7 +29,15 @@ public class MessageProcessedConsumerTests(ChatApiFixture fixture)
             (ProcessedType, sender => Event(sender, recipient: null, status: "rejected", reason: "unknown")),
         ["empty message id"] = (ProcessedType, sender => Event(sender, messageId: "")),
         ["failed without a recipient"] = (ProcessedType, sender => Event(sender, recipient: null, status: "failed")),
-        ["failed with a reason"] = (ProcessedType, sender => Event(sender, status: "failed", reason: "not_found"))
+        ["failed with a reason"] = (ProcessedType, sender => Event(sender, status: "failed", reason: "not_found")),
+        ["no processed at"] = (ProcessedType, sender => new
+        {
+            message_id = Ulid.NewUlid().ToString(),
+            conversation_id = Ulid.NewUlid().ToString(),
+            sender_id = sender,
+            recipient_id = "test-user-recipient",
+            status = MessageProcessedStatus.Persisted
+        })
     };
 
     public static IEnumerable<object[]> InvalidEventNames => InvalidEvents.Keys.Select(name => new object[] { name });
@@ -182,6 +190,17 @@ public class MessageProcessedConsumerTests(ChatApiFixture fixture)
         await Task.Delay(SilenceWindow);
         senderReceived.All.Count.ShouldBe(1);
         recipientReceived.All.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Endpoints_PrefetchThirtyTwo()
+    {
+        var consumers = (await fixture.ListConsumersAsync())
+            .Where(consumer => consumer.Queue.StartsWith("chat.api."))
+            .ToList();
+
+        consumers.Select(consumer => consumer.Queue).ShouldContain(Queue);
+        consumers.ShouldAllBe(consumer => consumer.Prefetch == 32);
     }
 
     [Theory]

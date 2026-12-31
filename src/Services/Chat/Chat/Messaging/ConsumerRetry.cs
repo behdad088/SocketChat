@@ -77,8 +77,15 @@ public static class ConsumerRetryExtensions
         return services;
     }
 
+    // MassTransit's default is twice the processor count. Messages waiting out an outage in retry keep their slot,
+    // so a fixed window stops a large host from holding hundreds of them.
+    public const int PrefetchCount = 32;
+
     public static void UseConsumerRetry(this IReceiveEndpointConfigurator endpoint, IRegistrationContext context)
     {
+        if (endpoint is IRabbitMqReceiveEndpointConfigurator rabbitMq)
+            rabbitMq.PrefetchCount = PrefetchCount;
+
         var options = context.GetRequiredService<IOptions<ConsumerRetryOptions>>().Value;
         endpoint.UseMessageRetry(retry =>
         {

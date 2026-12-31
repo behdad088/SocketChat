@@ -1,5 +1,4 @@
 using FluentValidation;
-using Shared;
 
 namespace Chat.Api.Features.MarkChannelRead;
 
@@ -7,7 +6,7 @@ public class Validator : Validator<Request>
 {
     public Validator()
     {
-        RuleFor(x => x.PeerUserId).MustBeValidGuid();
+        RuleFor(x => x.PeerUserId).MustBeCanonicalGuid();
         RuleFor(x => x.MessageId)
             .MustBeUppercaseUlid()
             .DependentRules(() => RuleFor(x => x.MessageId)

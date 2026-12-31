@@ -25,7 +25,7 @@ public sealed partial class ChatHub(
     ILogger<ChatHub> logger) : Hub<IChatClient>
 {
     public const string Path = "/hubs/chat";
-    public const string RedisChannelPrefix = "socketchat.chat";
+    public const string RedisChannelPrefix = "socketchat.chat:";
 
     private string CallerId => Context.UserIdentifier!;
 

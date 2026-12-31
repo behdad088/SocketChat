@@ -96,6 +96,9 @@ public class ChatHubTests(ChatApiFixture fixture)
         channels.ShouldAllBe(channel => channel.StartsWith(ChatHub.RedisChannelPrefix));
     }
 
+    [Fact]
+    public void ChannelPrefix_EndsWithASeparator() => ChatHub.RedisChannelPrefix.ShouldEndWith(":");
+
     private static string NewUserId() => $"test-user-{Guid.NewGuid()}";
 
     private static Task<string> Receive(HubConnection connection)
