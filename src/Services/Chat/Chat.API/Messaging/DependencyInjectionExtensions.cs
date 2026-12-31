@@ -32,6 +32,7 @@ public static class DependencyInjectionExtensions
                     h.Username(rabbitMqConfigurations.Username);
                     h.Password(rabbitMqConfigurations.Password);
                 });
+                cfg.ExpireDeadLetters();
 
                 cfg.ClearSerialization();
                 cfg.UseRawJsonSerializer(isDefault: true);

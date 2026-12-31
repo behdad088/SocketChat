@@ -9,6 +9,7 @@
     <ItemGroup>
         <PackageReference Include="Marten" />
         <PackageReference Include="MassTransit" />
+        <PackageReference Include="MassTransit.RabbitMQ" />
         <PackageReference Include="Ulid" />
     </ItemGroup>
 

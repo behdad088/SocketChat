@@ -234,6 +234,8 @@ When the Identity service publishes a **UserDeleted** event, the Chat Service:
 
 Like profile updates, the deletion handler must be idempotent: receiving UserDeleted for an already-deleted user is a no-op.
 
+Dead-lettered events (`<queue>_error`, `<queue>_skipped` in RabbitMQ) keep their payload, including personal data and message text, and RabbitMQ deletes them 7 days after they are dead-lettered, as Identity deletes dispatched outbox events after 7 days.
+
 The profile sync in Chat.EventProcessor writes the same tombstone when Identity no longer lists a user, at version
 `int.MaxValue` so no late event can bring the profile back (`docs/adrs/reconcile-chat-profiles-against-identity.md`).
 

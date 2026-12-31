@@ -121,6 +121,42 @@ public sealed class IdentityEventPublisher : IAsyncDisposable
         return null;
     }
 
+    // Counting a queue that doesn't exist yet closes the channel, so each call uses its own and reports 0.
+    public async Task<uint> CountMessagesIfExistsAsync(string queue)
+    {
+        await using var channel = await _connection.CreateChannelAsync();
+        try
+        {
+            return await channel.MessageCountAsync(queue);
+        }
+        catch (OperationInterruptedException)
+        {
+            return 0;
+        }
+    }
+
+    // RabbitMQ accepts redeclaring an existing queue only when its arguments match, so the declaration succeeds
+    // only if the queue has this TTL; a mismatch fails with 406 PRECONDITION_FAILED and closes the channel.
+    // Declaring a queue that doesn't exist creates it.
+    public async Task<bool> HasMessageTtlAsync(string queue, TimeSpan ttl)
+    {
+        await using var channel = await _connection.CreateChannelAsync();
+        try
+        {
+            await channel.QueueDeclareAsync(
+                queue,
+                durable: true,
+                exclusive: false,
+                autoDelete: false,
+                arguments: new Dictionary<string, object?> { ["x-message-ttl"] = (int)ttl.TotalMilliseconds });
+            return true;
+        }
+        catch (OperationInterruptedException)
+        {
+            return false;
+        }
+    }
+
     private async Task PublishBodyAsync(string exchange, Guid id, byte[] body)
     {
         await _channel.ExchangeDeclareAsync(exchange, ExchangeType.Fanout, durable: true, autoDelete: false);
