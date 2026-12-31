@@ -1,4 +1,6 @@
+using Duende.IdentityModel;
 using Duende.IdentityServer;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
 using Duende.IdentityServer.Services;
 using Identity.API.ApiClients.Mailtrap;
@@ -86,6 +88,7 @@ internal static class HostingExtensions
         builder.Services.AddTransient<IProfileService, ProfileService>();
         builder.Services.AddTransient<IVerificationEmailService, MailKitService>();
         builder.Services.AddScoped<IAccountService, AccountService>();
+        builder.Services.AddScoped<ExternalUserProvisioner>();
 
         builder.Services.AddAuthentication()
             .AddGoogle(options =>
@@ -97,6 +100,7 @@ internal static class HostingExtensions
                 // set the redirect URI to https://localhost:5001/signin-google
                 options.ClientId = "copy client ID from Google here";
                 options.ClientSecret = "copy client secret from Google here";
+                options.ClaimActions.MapJsonKey(JwtClaimTypes.EmailVerified, "email_verified");
             });
 
         return builder.Build();

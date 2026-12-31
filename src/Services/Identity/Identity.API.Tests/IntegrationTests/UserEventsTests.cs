@@ -157,21 +157,20 @@ public class UserEventsTests(IdentityApiSpecification specification)
     public async Task ResetPasswordPublishesNoEvent()
     {
         // Arrange
+        var user = await TestUsers.CreateConfirmedAsync(specification._factory!.Services, "evt-reset");
         specification.TestEmail.Reset();
-        await _client.PostAsJsonAsync("/api/account/forgot-password",
-            new { email = "AliceSmith@email.com" });
-        var code = specification.TestEmail.GetLastSentCodeFor("AliceSmith@email.com");
+        await _client.PostAsJsonAsync("/api/account/forgot-password", new { email = user.Email });
+        var code = specification.TestEmail.GetLastSentCodeFor(user.Email!);
         code.ShouldNotBeNullOrEmpty();
 
         using var scope = specification._factory!.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var hashed = VerificationCodeHasher.Hash(code);
-        var aliceUserId = (await db.VerificationCodes.SingleAsync(c => c.Code == hashed)).UserId;
+        var outboxBefore = await db.OutboxMessages.AsNoTracking().CountAsync();
 
         // Act
         var response = await _client.PostAsJsonAsync("/api/account/reset-password", new
         {
-            userId = aliceUserId,
+            userId = user.Id,
             code,
             password = "NewPass999!",
             confirmPassword = "NewPass999!"
@@ -180,7 +179,7 @@ public class UserEventsTests(IdentityApiSpecification specification)
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        (await db.OutboxMessages.AsNoTracking().CountAsync()).ShouldBe(0);
+        (await db.OutboxMessages.AsNoTracking().CountAsync()).ShouldBe(outboxBefore);
     }
 
     private async Task<string> CreateUserViaUserManagerAsync()

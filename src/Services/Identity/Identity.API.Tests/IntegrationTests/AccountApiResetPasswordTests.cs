@@ -12,7 +12,7 @@ public class AccountApiResetPasswordTests(IdentityApiSpecification specification
     public async Task ValidateWithValidCodeShouldReturnOkWithUserId()
     {
         // Arrange
-        var code = await IssueForgotPasswordCodeForAliceAsync();
+        var code = await IssueForgotPasswordCodeAsync();
 
         // Act
         var response = await _client.GetAsync($"/api/account/reset-password/validate?code={code}");
@@ -37,7 +37,7 @@ public class AccountApiResetPasswordTests(IdentityApiSpecification specification
     public async Task ValidateWithExpiredCodeShouldReturnsGoneStatusCode()
     {
         // Arrange
-        var code = await IssueForgotPasswordCodeForAliceAsync();
+        var code = await IssueForgotPasswordCodeAsync();
         await BackdateCodeAsync(code, TimeSpan.FromMinutes(31));
 
         // Act
@@ -47,12 +47,13 @@ public class AccountApiResetPasswordTests(IdentityApiSpecification specification
         response.StatusCode.ShouldBe(HttpStatusCode.Gone);
     }
 
-    private async Task<string> IssueForgotPasswordCodeForAliceAsync()
+    private async Task<string> IssueForgotPasswordCodeAsync()
     {
+        var user = await TestUsers.CreateConfirmedAsync(specification._factory!.Services, "reset");
         _testEmail.Reset();
-        await _client.PostAsJsonAsync("/api/account/forgot-password", new { email = "AliceSmith@email.com" });
-        var code = _testEmail.GetLastSentCodeFor("AliceSmith@email.com");
-        code.ShouldNotBeNullOrEmpty("Expected a reset code to be sent to Alice");
+        await _client.PostAsJsonAsync("/api/account/forgot-password", new { email = user.Email });
+        var code = _testEmail.GetLastSentCodeFor(user.Email!);
+        code.ShouldNotBeNullOrEmpty("Expected a reset code to be sent");
         return code;
     }
 
@@ -70,7 +71,7 @@ public class AccountApiResetPasswordTests(IdentityApiSpecification specification
     public async Task ResetWithValidCodeAndMatchingUserShouldReturnOk()
     {
         // Arrange
-        var code = await IssueForgotPasswordCodeForAliceAsync();
+        var code = await IssueForgotPasswordCodeAsync();
         var validate = await _client.GetFromJsonAsync<ValidateResetCodeResponse>(
             $"/api/account/reset-password/validate?code={code}");
 
@@ -91,7 +92,7 @@ public class AccountApiResetPasswordTests(IdentityApiSpecification specification
     public async Task ResetMarksTheCodeActivatedAfterUse()
     {
         // Arrange
-        var code = await IssueForgotPasswordCodeForAliceAsync();
+        var code = await IssueForgotPasswordCodeAsync();
         var validate = await _client.GetFromJsonAsync<ValidateResetCodeResponse>(
             $"/api/account/reset-password/validate?code={code}");
 
@@ -116,7 +117,7 @@ public class AccountApiResetPasswordTests(IdentityApiSpecification specification
     public async Task ResetWithMismatchedPasswordShouldReturnBadRequest()
     {
         // Arrange
-        var code = await IssueForgotPasswordCodeForAliceAsync();
+        var code = await IssueForgotPasswordCodeAsync();
         var validate = await _client.GetFromJsonAsync<ValidateResetCodeResponse>(
             $"/api/account/reset-password/validate?code={code}");
 
@@ -137,18 +138,18 @@ public class AccountApiResetPasswordTests(IdentityApiSpecification specification
     public async Task ResetWithExpiredCodeSubmittedDirectlyIsRejected()
     {
         // Arrange
-        var code = await IssueForgotPasswordCodeForAliceAsync();
+        var code = await IssueForgotPasswordCodeAsync();
         await BackdateCodeAsync(code, TimeSpan.FromMinutes(31));
 
         using var scope = specification._factory!.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var hashed = VerificationCodeHasher.Hash(code);
-        var aliceUserId = (await db.VerificationCodes.SingleAsync(c => c.Code == hashed)).UserId;
+        var resetUserId = (await db.VerificationCodes.SingleAsync(c => c.Code == hashed)).UserId;
 
         // Act
         var response = await _client.PostAsJsonAsync("/api/account/reset-password", new
         {
-            userId = aliceUserId,
+            userId = resetUserId,
             code,
             password = "NewPass222!",
             confirmPassword = "NewPass222!"
@@ -162,7 +163,7 @@ public class AccountApiResetPasswordTests(IdentityApiSpecification specification
     public async Task ResetWithValidCodeButSomeoneElsesUserIdIsRejected()
     {
         // Arrange
-        var code = await IssueForgotPasswordCodeForAliceAsync();
+        var code = await IssueForgotPasswordCodeAsync();
 
         using var scope = specification._factory!.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
