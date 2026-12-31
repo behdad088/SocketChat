@@ -10,7 +10,7 @@ public class ResetPasswordTests(IdentityApiSpecification specification)
     public async Task ResetPasswordGetWithValidCodeReturnsOkAndShowsForm()
     {
         // Arrange
-        var code = await IssueForgotPasswordCodeForAliceAsync();
+        var code = await IssueForgotPasswordCodeAsync();
         
         // Act
         var response = await _client.GetAsync($"/Account/reset-password?code={code}");
@@ -49,7 +49,7 @@ public class ResetPasswordTests(IdentityApiSpecification specification)
     public async Task ResetPasswordGetWithExpiredCodeShowsError()
     {
         // Arrange
-        var code = await IssueForgotPasswordCodeForAliceAsync();
+        var code = await IssueForgotPasswordCodeAsync();
 
         using (var scope = specification._factory!.Services.CreateScope())
         {
@@ -72,7 +72,7 @@ public class ResetPasswordTests(IdentityApiSpecification specification)
     public async Task ResetPasswordPostWithValidDataShowsSuccessMessage()
     {
         // Arrange
-        var code = await IssueForgotPasswordCodeForAliceAsync();
+        var code = await IssueForgotPasswordCodeAsync();
 
         var getResponse = await _client.GetAsync($"/Account/reset-password?code={code}");
         var html = await getResponse.Content.ReadAsStringAsync();
@@ -101,7 +101,7 @@ public class ResetPasswordTests(IdentityApiSpecification specification)
     public async Task ResetPasswordPostWithAlreadyUsedCodeStillUpdatesPasswordButMarkscodeUsed()
     {
         // Arrange
-        var code = await IssueForgotPasswordCodeForAliceAsync();
+        var code = await IssueForgotPasswordCodeAsync();
 
         var getResponse = await _client.GetAsync($"/Account/reset-password?code={code}");
         var html = await getResponse.Content.ReadAsStringAsync();
@@ -131,7 +131,7 @@ public class ResetPasswordTests(IdentityApiSpecification specification)
     public async Task ResetPasswordPostWithMismatchedPasswordsShowsError()
     {
         // Arrange
-        var code = await IssueForgotPasswordCodeForAliceAsync();
+        var code = await IssueForgotPasswordCodeAsync();
 
         var getResponse = await _client.GetAsync($"/Account/reset-password?code={code}");
         var html = await getResponse.Content.ReadAsStringAsync();
@@ -154,17 +154,18 @@ public class ResetPasswordTests(IdentityApiSpecification specification)
         resultHtml.ShouldContain("validation");
     }
 
-    private async Task<string> IssueForgotPasswordCodeForAliceAsync()
+    private async Task<string> IssueForgotPasswordCodeAsync()
     {
+        var user = await TestUsers.CreateConfirmedAsync(specification._factory!.Services, "reset");
         _testEmail.Reset();
         await AntiForgeryHelper.PostFormAsync(_client, "/Account/ForgotPassword",
             new Dictionary<string, string>
             {
-                ["Input.Email"] = "AliceSmith@email.com"
+                ["Input.Email"] = user.Email!
             });
 
-        var code = _testEmail.GetLastSentCodeFor("AliceSmith@email.com");
-        code.ShouldNotBeNullOrEmpty("Expected a reset code to be sent to Alice");
+        var code = _testEmail.GetLastSentCodeFor(user.Email!);
+        code.ShouldNotBeNullOrEmpty("Expected a reset code to be sent");
         return code;
     }
 }

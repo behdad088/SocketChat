@@ -34,8 +34,11 @@ public class OutboxFailureTests(IdentityApiSpecification specification)
             {
                 using var scope = factory.Services.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-                row = await db.OutboxMessages.AsNoTracking()
-                    .SingleOrDefaultAsync(m => m.EventType == UserCreatedEvent.CloudEventType);
+                var rows = await db.OutboxMessages.AsNoTracking()
+                    .Where(m => m.EventType == UserCreatedEvent.CloudEventType && m.DispatchedAt == null)
+                    .ToListAsync();
+                row = rows.SingleOrDefault(m => JsonDocument.Parse(m.Payload).RootElement
+                    .GetProperty("email").GetString() == email);
                 if (row is { AttemptCount: >= 1 })
                 {
                     break;
@@ -68,6 +71,10 @@ public class OutboxFailureTests(IdentityApiSpecification specification)
             .Returns<OutboxMessage>(_ => throw new InvalidOperationException("outbox write failed"));
 
         var email = $"rollback-{Guid.NewGuid():N}@test.com";
+        int outboxBefore;
+        using (var countScope = specification._factory!.Services.CreateScope())
+            outboxBefore = await countScope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
+                .OutboxMessages.CountAsync();
 
         // Act
         using (var scope = specification._factory!.Services.CreateScope())
@@ -89,7 +96,7 @@ public class OutboxFailureTests(IdentityApiSpecification specification)
         (await userManager.FindByEmailAsync(email)).ShouldBeNull();
 
         var db = assertScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        (await db.OutboxMessages.AsNoTracking().CountAsync()).ShouldBe(0);
+        (await db.OutboxMessages.AsNoTracking().CountAsync()).ShouldBe(outboxBefore);
     }
 
     [Fact]
@@ -130,7 +137,10 @@ public class OutboxFailureTests(IdentityApiSpecification specification)
         (await assertUserManager.FindByIdAsync(userId)).ShouldNotBeNull();
 
         var db = assertScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        (await db.OutboxMessages.AsNoTracking()
-            .CountAsync(m => m.EventType == UserDeletedEvent.CloudEventType)).ShouldBe(0);
+        var deletedPayloads = await db.OutboxMessages.AsNoTracking()
+            .Where(m => m.EventType == UserDeletedEvent.CloudEventType)
+            .Select(m => m.Payload)
+            .ToListAsync();
+        deletedPayloads.ShouldNotContain(p => JsonDocument.Parse(p).RootElement.GetProperty("id").GetString() == userId);
     }
 }
