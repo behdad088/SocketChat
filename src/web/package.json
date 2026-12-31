@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@microsoft/signalr": "^11.0.0",
+    "emoji-picker-react": "^5.8.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-router-dom": "^7.18.1",

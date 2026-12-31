@@ -6,6 +6,14 @@ import { setChatHub } from '../store/chatStore.ts'
 import { messageId, seedChat } from '../../test/chatFixtures.ts'
 import MessageActions from './MessageActions.tsx'
 
+vi.mock('./EmojiPanel.tsx', () => ({
+  default: ({ onPick }: { onPick(emoji: string): void }) => (
+    <button type="button" onClick={() => onPick('🔥')}>
+      🔥
+    </button>
+  ),
+}))
+
 const now = Date.now()
 
 function message(overrides: Partial<Message> = {}): Message {
@@ -36,8 +44,8 @@ function fakeHub(): ChatHub {
   }
 }
 
-function renderActions(target: Message) {
-  render(<MessageActions message={target} open onOpenChange={() => {}} onEdit={vi.fn()} onError={vi.fn()} />)
+function renderActions(target: Message, onOpenChange: (open: boolean) => void = () => {}) {
+  render(<MessageActions message={target} open onOpenChange={onOpenChange} onEdit={vi.fn()} onError={vi.fn()} />)
 }
 
 describe('MessageActions', () => {
@@ -99,5 +107,39 @@ describe('MessageActions', () => {
     confirm.mockReturnValue(true)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
     expect(hub.deleteMessage).toHaveBeenCalledWith({ conversationId: 'C1', messageId: messageId(1) })
+  })
+
+  it('sets a reaction picked from the full picker and closes the menu', async () => {
+    const onOpenChange = vi.fn()
+    renderActions(message({ senderId: 'peer-C1' }), onOpenChange)
+
+    fireEvent.click(screen.getByRole('button', { name: 'More reactions' }))
+    fireEvent.click(await screen.findByRole('button', { name: '🔥' }))
+
+    expect(hub.setReaction).toHaveBeenCalledWith({ conversationId: 'C1', messageId: messageId(1), emoji: '🔥' })
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('closes the full picker when More reactions is pressed again', async () => {
+    renderActions(message())
+    const more = screen.getByRole('button', { name: 'More reactions' })
+
+    fireEvent.click(more)
+    await screen.findByRole('dialog', { name: 'Choose a reaction' })
+    fireEvent.click(more)
+
+    expect(screen.queryByRole('dialog', { name: 'Choose a reaction' })).toBeNull()
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('shows your reaction from the full picker beside the quick ones, so you can remove it', () => {
+    renderActions(message({ reactions: [{ userId: 'me', emoji: '🔥' }] }))
+
+    const custom = screen.getByRole('button', { name: 'React with 🔥' })
+    expect(custom.getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(custom)
+
+    expect(hub.removeReaction).toHaveBeenCalledWith({ conversationId: 'C1', messageId: messageId(1) })
   })
 })

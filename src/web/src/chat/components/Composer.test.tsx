@@ -2,8 +2,21 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Composer from './Composer.tsx'
 
+vi.mock('./EmojiPanel.tsx', () => ({
+  default: ({ onPick }: { onPick(emoji: string): void }) => (
+    <button type="button" onClick={() => onPick('😀')}>
+      😀
+    </button>
+  ),
+}))
+
 const input = () => screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
 const sendButton = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+const emojiButton = () => screen.getByRole('button', { name: 'Emoji' }) as HTMLButtonElement
+
+async function pickEmoji() {
+  fireEvent.click(await screen.findByRole('button', { name: '😀' }))
+}
 
 describe('Composer', () => {
   afterEach(cleanup)
@@ -65,5 +78,55 @@ describe('Composer', () => {
     render(<Composer onSend={vi.fn()} disabled />)
 
     expect(input().disabled).toBe(true)
+  })
+
+  it('inserts a picked emoji at the cursor', async () => {
+    render(<Composer onSend={vi.fn()} disabled={false} />)
+    fireEvent.change(input(), { target: { value: 'testtest' } })
+    input().setSelectionRange(4, 4)
+
+    fireEvent.click(emojiButton())
+    await pickEmoji()
+
+    expect(input().value).toBe('test😀test')
+    expect(input().selectionStart).toBe(6)
+  })
+
+  it('replaces the selected text with a picked emoji', async () => {
+    render(<Composer onSend={vi.fn()} disabled={false} />)
+    fireEvent.change(input(), { target: { value: 'testtest' } })
+    input().setSelectionRange(0, 4)
+
+    fireEvent.click(emojiButton())
+    await pickEmoji()
+
+    expect(input().value).toBe('😀test')
+  })
+
+  it('keeps the picker open for another emoji', async () => {
+    render(<Composer onSend={vi.fn()} disabled={false} />)
+
+    fireEvent.click(emojiButton())
+    await pickEmoji()
+    await pickEmoji()
+
+    expect(input().value).toBe('😀😀')
+  })
+
+  it('closes the picker on Escape', async () => {
+    render(<Composer onSend={vi.fn()} disabled={false} />)
+    fireEvent.click(emojiButton())
+    await screen.findByRole('button', { name: '😀' })
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(screen.queryByRole('dialog', { name: 'Choose an emoji' })).toBeNull()
+    expect(emojiButton().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('disables the emoji button when disabled', () => {
+    render(<Composer onSend={vi.fn()} disabled />)
+
+    expect(emojiButton().disabled).toBe(true)
   })
 })

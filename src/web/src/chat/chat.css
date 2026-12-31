@@ -495,6 +495,7 @@
 }
 
 .chat-composer {
+  position: relative;
   display: flex;
   align-items: flex-end;
   gap: 0.5rem;
@@ -527,6 +528,22 @@
   align-self: center;
   font-size: 0.75rem;
   color: light-dark(#b42318, #ff8a80);
+}
+
+.chat-composer-emoji {
+  flex-shrink: 0;
+  margin-bottom: 0.125rem;
+}
+
+.chat-composer-emoji:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.chat-composer-emoji-popover {
+  position: absolute;
+  bottom: calc(100% + 0.25rem);
+  left: 0.75rem;
 }
 
 .chat-composer-send {
@@ -613,6 +630,49 @@
 
 .chat-menu-panel .chat-reaction-choice--selected {
   background: light-dark(#e3d7ff, #4a3d70);
+}
+
+.chat-menu-panel .chat-reaction-more {
+  width: 1.85rem;
+  color: var(--chat-muted);
+  text-align: center;
+}
+
+.chat-reaction-popover {
+  position: fixed;
+}
+
+.chat-emoji-popover {
+  z-index: 20;
+  border-radius: 0.75rem;
+  background: var(--chat-surface);
+  box-shadow: 0 12px 30px light-dark(rgb(124 77 234 / 0.2), rgb(0 0 0 / 0.4));
+}
+
+.chat-emoji-popover [data-epr-part='root'] {
+  --epr-search-input-bg-color: light-dark(#f7f3ff, #1d1732);
+  --epr-dark-search-input-bg-color: light-dark(#f7f3ff, #1d1732);
+  --epr-search-input-bg-color-active: light-dark(#f7f3ff, #1d1732);
+  --epr-dark-search-input-bg-color-active: light-dark(#f7f3ff, #1d1732);
+  --epr-bg-color: var(--chat-surface);
+  --epr-dark-bg-color: var(--chat-surface);
+  --epr-category-label-bg-color: var(--chat-surface);
+  --epr-dark-category-label-bg-color: var(--chat-surface);
+  --epr-picker-border-color: var(--chat-border);
+  --epr-dark-picker-border-color: var(--chat-border);
+  --epr-highlight-color: var(--chat-accent);
+  --epr-dark-highlight-color: var(--chat-accent);
+  --epr-category-icon-active-color: var(--chat-accent);
+  --epr-dark-category-icon-active-color: var(--chat-accent);
+}
+
+.chat-emoji-status {
+  margin: 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--chat-border);
+  border-radius: 0.75rem;
+  font-size: 0.85rem;
+  color: var(--chat-muted);
 }
 
 .chat-reactions {

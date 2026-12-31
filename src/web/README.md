@@ -32,15 +32,16 @@ and the notifications switch says so.
    "Start chat with …". The chat opens; it joins the list with its first message.
 4. **Send:** a message shows 🕓, then ✓ once saved, then ✓✓ when the other user reads it.
 5. **Edit, delete, react:** from the ⌄ menu on a message (long-press on a phone). Edit and delete work on your own
-   messages for 15 minutes. Reactions show under the bubble on both sides.
-6. **Read receipts:** turn them off in ⋮ on either side; ✓✓ no longer shows for either user. Turn them back on.
-7. **Mute and archive** from the ⌄ menu on a list row. A muted chat shows 🔕 and sends no notification. An archived
+   messages for 15 minutes. Reactions show under the bubble on both sides; + opens every emoji.
+6. **Emoji:** 😊 beside the message box opens the emoji picker; a picked emoji goes in at the cursor.
+7. **Read receipts:** turn them off in ⋮ on either side; ✓✓ no longer shows for either user. Turn them back on.
+8. **Mute and archive** from the ⌄ menu on a list row. A muted chat shows 🔕 and sends no notification. An archived
    chat moves to the Archived folder, and a new message brings it back to the list.
-8. **Notifications:** turn them on in ⋮ and allow them, then close that tab. A message from the other user shows a
+9. **Notifications:** turn them on in ⋮ and allow them, then close that tab. A message from the other user shows a
    notification; clicking it opens that chat.
-9. **Reconnect:** turn the network off (devtools → Network → Offline). The banner shows "Reconnecting…". Send a
+10. **Reconnect:** turn the network off (devtools → Network → Offline). The banner shows "Reconnecting…". Send a
    message, then turn the network back on: nothing is lost or shown twice, and messages sent meanwhile appear.
-10. **Sign out in one tab:** with the app open in two tabs of the same browser, signing out in one sends the other to
+11. **Sign out in one tab:** with the app open in two tabs of the same browser, signing out in one sends the other to
     sign-in.
 
 Signing out deletes the browser's push subscription on the server and unsubscribes it.
