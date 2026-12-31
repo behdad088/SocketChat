@@ -1,5 +1,6 @@
 using Chat.Api.Authentication;
 using Chat.Api.Features;
+using Chat.Api.RateLimiting;
 using Chat.Storage.Commands;
 using Chat.Storage.Documents;
 using Microsoft.AspNetCore.Authorization;
@@ -15,6 +16,7 @@ public sealed partial class ChatHub
     public async Task EditMessage(EditMessageRequest request)
     {
         await ValidateAsync(EditMessageValidator, request);
+        await TakeOrThrowAsync(RateLimitedAction.Edit);
         var conversation = await LoadTargetAsync(request.ConversationId, request.MessageId);
         var editorId = CallerId;
 
@@ -48,6 +50,7 @@ public sealed partial class ChatHub
     public async Task DeleteMessage(DeleteMessageRequest request)
     {
         await ValidateAsync(DeleteMessageValidator, request);
+        await TakeOrThrowAsync(RateLimitedAction.Edit);
         var conversation = await LoadTargetAsync(request.ConversationId, request.MessageId);
         var deleterId = CallerId;
 

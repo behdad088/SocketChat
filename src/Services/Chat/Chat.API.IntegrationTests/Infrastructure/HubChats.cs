@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
 
 namespace Chat.API.IntegrationTests.Infrastructure;
@@ -18,19 +19,26 @@ public sealed record HubChat(
 
 public static class HubChats
 {
-    public static async Task<HubChat> ChatAsync(this ChatApiFixture fixture)
+    public static Task<HubChat> ChatAsync(this ChatApiFixture fixture) => fixture.ChatAsync(fixture.Factory);
+
+    public static async Task<HubChat> ChatAsync(
+        this ChatApiFixture fixture, WebApplicationFactory<Chat.Api.Program> host)
     {
         var sender = await fixture.Seed.ProfileAsync();
         var recipient = await fixture.Seed.ProfileAsync();
         var conversationId = await fixture.Seed.ConversationAsync(sender, recipient);
         return new HubChat(
             sender, recipient, conversationId,
-            await fixture.ConnectUserAsync(sender), await fixture.ConnectUserAsync(recipient));
+            await fixture.ConnectUserAsync(sender, host), await fixture.ConnectUserAsync(recipient, host));
     }
 
-    public static async Task<HubConnection> ConnectUserAsync(this ChatApiFixture fixture, string userId)
+    public static Task<HubConnection> ConnectUserAsync(this ChatApiFixture fixture, string userId) =>
+        fixture.ConnectUserAsync(userId, fixture.Factory);
+
+    public static async Task<HubConnection> ConnectUserAsync(
+        this ChatApiFixture fixture, string userId, WebApplicationFactory<Chat.Api.Program> host)
     {
-        var connection = await fixture.ConnectAsync(fixture.Factory, TestTokens.Create(userId));
+        var connection = await fixture.ConnectAsync(host, TestTokens.Create(userId));
         await fixture.WaitForUserSubscribersAsync(userId, hosts: 1);
         return connection;
     }
