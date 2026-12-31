@@ -36,6 +36,7 @@
       context: .
       dockerfile: Services/Chat/Chat.EventProcessor/Dockerfile
     networks:
+      - backend
       - data
       - observability
 

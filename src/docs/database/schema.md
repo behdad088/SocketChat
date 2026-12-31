@@ -234,6 +234,9 @@ When the Identity service publishes a **UserDeleted** event, the Chat Service:
 
 Like profile updates, the deletion handler must be idempotent: receiving UserDeleted for an already-deleted user is a no-op.
 
+The profile sync in Chat.EventProcessor writes the same tombstone when Identity no longer lists a user, at version
+`int.MaxValue` so no late event can bring the profile back (`docs/adrs/reconcile-chat-profiles-against-identity.md`).
+
 NOTE: This is why profile change history is not stored in the Chat Service; append-only snapshots of PII would make erasure significantly harder. The Identity service owns user data history and its own deletion obligations.
 
 

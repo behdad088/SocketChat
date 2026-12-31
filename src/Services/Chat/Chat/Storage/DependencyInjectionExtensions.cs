@@ -31,6 +31,9 @@ public static class DependencyInjectionExtensions
         services.AddSingleton<GetProfilesQuery>();
         services.AddSingleton<GetProfiles>(sp => sp.GetRequiredService<GetProfilesQuery>().Execute);
 
+        services.AddSingleton<ListProfileVersionsQuery>();
+        services.AddSingleton<ListProfileVersions>(sp => sp.GetRequiredService<ListProfileVersionsQuery>().Execute);
+
         services.AddSingleton<DeleteUserDataCommand>();
         services.AddSingleton<DeleteUserData>(sp => sp.GetRequiredService<DeleteUserDataCommand>().Execute);
 
