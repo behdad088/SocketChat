@@ -56,7 +56,7 @@ public class PresenceStoreTests(ChatApiFixture fixture) : IAsyncLifetime
 
         (await TakeDueAsync(user)).ShouldBeEmpty();
         _time.Advance(Settings.OfflineGrace);
-        (await TakeDueAsync(user)).ShouldBe([new DueOffline(user, disconnectedAt)]);
+        (await TakeDueAsync(user)).ShouldHaveSingleItem().LastOnline.ShouldBe(disconnectedAt);
     }
 
     [Fact]
@@ -118,6 +118,95 @@ public class PresenceStoreTests(ChatApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TakeDueOffline_ClaimsTheCheck()
+    {
+        var user = await DueUserAsync();
+        (await TakeDueAsync(user)).ShouldHaveSingleItem();
+
+        (await TakeDueAsync(user)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TakeDueOffline_ReturnsAnUncompletedCheckAfterTheLease()
+    {
+        var user = await DueUserAsync();
+        var first = (await TakeDueAsync(user)).ShouldHaveSingleItem();
+
+        _time.Advance(Settings.OfflineClaimLease);
+
+        (await TakeDueAsync(user)).ShouldHaveSingleItem().LastOnline.ShouldBe(first.LastOnline);
+    }
+
+    [Fact]
+    public async Task CompleteOffline_RemovesTheCheck()
+    {
+        var user = await DueUserAsync();
+        var due = (await TakeDueAsync(user)).ShouldHaveSingleItem();
+
+        await _store.CompleteOfflineAsync(due);
+
+        _time.Advance(Settings.OfflineClaimLease);
+        (await TakeDueAsync(user)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CompleteOffline_KeepsANewerCheck()
+    {
+        var user = await DueUserAsync();
+        var due = (await TakeDueAsync(user)).ShouldHaveSingleItem();
+        var connection = NewConnection();
+        await _store.ConnectAsync(user, connection);
+        await _store.DisconnectAsync(user, connection);
+
+        await _store.CompleteOfflineAsync(due);
+
+        _time.Advance(Settings.OfflineGrace);
+        (await TakeDueAsync(user)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Connect_CancelsAClaimedCheck()
+    {
+        var user = await DueUserAsync();
+        (await TakeDueAsync(user)).ShouldHaveSingleItem();
+
+        await _store.ConnectAsync(user, NewConnection());
+
+        _time.Advance(Settings.OfflineClaimLease);
+        (await TakeDueAsync(user)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Connect_WhileACheckIsClaimed_ComesOnline()
+    {
+        var user = await DueUserAsync();
+        (await TakeDueAsync(user)).ShouldHaveSingleItem();
+
+        (await _store.ConnectAsync(user, NewConnection())).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Connect_AfterAClaimLapsed_ComesOnline()
+    {
+        // The sweep announced "offline" but never completed the check.
+        var user = await DueUserAsync();
+        (await TakeDueAsync(user)).ShouldHaveSingleItem();
+        _time.Advance(Settings.OfflineClaimLease);
+
+        (await _store.ConnectAsync(user, NewConnection())).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ExpireConnections_ReturnsHowManyItExpired()
+    {
+        await _store.ConnectAsync(NewUser(), NewConnection());
+        await _store.ConnectAsync(NewUser(), NewConnection());
+        _time.Advance(Settings.ConnectionTtl + TimeSpan.FromSeconds(1));
+
+        (await _store.ExpireConnectionsAsync(1)).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task OnlineAmong_ReturnsOnlyUsersWithALiveConnection()
     {
         var online = NewUser();
@@ -131,6 +220,16 @@ public class PresenceStoreTests(ChatApiFixture fixture) : IAsyncLifetime
         var result = await _store.OnlineAmongAsync([online, left, never]);
 
         result.ShouldBe([online]);
+    }
+
+    private async Task<string> DueUserAsync()
+    {
+        var user = NewUser();
+        var connection = NewConnection();
+        await _store.ConnectAsync(user, connection);
+        await _store.DisconnectAsync(user, connection);
+        _time.Advance(Settings.OfflineGrace);
+        return user;
     }
 
     private async Task<IReadOnlyList<DueOffline>> TakeDueAsync(string user) =>

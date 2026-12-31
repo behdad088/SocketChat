@@ -2,7 +2,8 @@ namespace Chat.Api.Presence;
 
 public record PresenceConnection(string UserId, string ConnectionId);
 
-public record DueOffline(string UserId, DateTimeOffset LastOnline);
+// Claim is the lease the take wrote; completing passes it back so a newer check for the user is kept.
+public record DueOffline(string UserId, DateTimeOffset LastOnline, long Claim);
 
 public interface IPresenceStore
 {
@@ -16,8 +17,12 @@ public interface IPresenceStore
 
     Task<IReadOnlySet<string>> OnlineAmongAsync(IReadOnlyCollection<string> userIds);
 
-    Task ExpireConnectionsAsync(int max);
+    // Returns how many connections it expired.
+    Task<int> ExpireConnectionsAsync(int max);
 
-    // Each due user is returned by one caller only, and only while it still has no live connection.
+    // Claims each due check for OfflineClaimLease: one caller gets it, and it comes due again unless completed.
+    // Users that have a live connection again are not returned.
     Task<IReadOnlyList<DueOffline>> TakeDueOfflineAsync(int max);
+
+    Task CompleteOfflineAsync(DueOffline due);
 }
