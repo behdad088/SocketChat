@@ -33,6 +33,29 @@ internal static class TokenHelper
         return new TokenResponse(doc?["access_token"]?.GetValue<string>(), null, false);
     }
 
+    public static async Task<TokenResponse> RequestClientCredentialsTokenAsync(
+        HttpClient client,
+        string clientId,
+        string clientSecret,
+        string scopes)
+    {
+        var body = new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials",
+            ["client_id"] = clientId,
+            ["client_secret"] = clientSecret,
+            ["scope"] = scopes
+        };
+
+        var response = await client.PostAsync("/connect/token", new FormUrlEncodedContent(body));
+        var doc = JsonNode.Parse(await response.Content.ReadAsStringAsync());
+
+        if (!response.IsSuccessStatusCode)
+            return new TokenResponse(null, doc?["error"]?.GetValue<string>(), true);
+
+        return new TokenResponse(doc?["access_token"]?.GetValue<string>(), null, false);
+    }
+
     public static async Task<JsonNode?> IntrospectTokenAsync(
         HttpClient client,
         string token,

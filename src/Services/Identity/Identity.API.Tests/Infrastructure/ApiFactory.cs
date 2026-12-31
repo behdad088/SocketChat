@@ -26,6 +26,7 @@ public class ApiFactory(string postgresConnection, string rabbitMqUri) : WebAppl
         Environment.SetEnvironmentVariable("Outbox__PublishTimeoutSeconds", "2");
         Environment.SetEnvironmentVariable("RateLimits__TokenPerMinute", "100000");
         Environment.SetEnvironmentVariable("RateLimits__LoginNamePerMinute", "100000");
+        Environment.SetEnvironmentVariable("ProfileSync__ClientSecret", "test-secret");
 
         builder.UseEnvironment("Development");
 
