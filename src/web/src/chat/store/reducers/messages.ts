@@ -18,6 +18,11 @@ import { compareIds } from '../../ulid.ts'
 
 export const LOCAL_ID_PREFIX = 'local:'
 
+// A local id sorts after every ULID, and local ids sort among themselves by when their send started.
+export function localId(startedAt: number, correlationId: string): string {
+  return `${LOCAL_ID_PREFIX}${String(startedAt).padStart(15, '0')}:${correlationId}`
+}
+
 export const emptyConversation: ConversationMessages = { order: [], byId: {}, nextBefore: null, loaded: false }
 
 export function toMessage(

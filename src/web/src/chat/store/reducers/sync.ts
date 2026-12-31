@@ -9,14 +9,16 @@ import {
   withConversation,
 } from './messages.ts'
 
-// The hub only recognises a correlation id it has seen in the last 10 minutes.
+// Sends are resent automatically only this long; the hub keeps a correlation id for 30 minutes, so a resend never
+// becomes a second message.
 export const CORRELATION_WINDOW_MS = 10 * 60 * 1000
 
-// A pending message saved after the checkpoint passed its id comes back in neither list, so the checkpoint
-// stays below every message still held as pending.
+// A pending or failed message saved after the checkpoint passed its id comes back in neither list, so the
+// checkpoint stays below every message still held as either.
 function lastSeenId(conversation: ConversationMessages): string {
   const held = conversation.order.filter((id) => !id.startsWith(LOCAL_ID_PREFIX)).map((id) => conversation.byId[id])
-  const oldestPending = held.find((message) => message.status === 'pending')?.id ?? null
+  const oldestPending =
+    held.find((message) => message.status === 'pending' || message.status === 'failed')?.id ?? null
   let seen = MIN_ULID
   for (const message of held) {
     if (oldestPending && compareIds(message.id, oldestPending) >= 0) break
@@ -70,6 +72,14 @@ function removeConversation(state: ChatData, conversationId: string): ChatData {
   return { ...state, messages, channels, outbox }
 }
 
+function withoutSavedSends(state: ChatData, saved: Message[]): ChatData {
+  const ids = new Set(saved.map((message) => message.id))
+  const outbox = Object.fromEntries(
+    Object.entries(state.outbox).filter(([, entry]) => entry.messageId === null || !ids.has(entry.messageId)),
+  )
+  return { ...state, outbox }
+}
+
 export function synced(state: ChatData, response: SyncResponse): { state: ChatData; reload: string[] } {
   const reload: string[] = []
   let next = state
@@ -85,8 +95,10 @@ export function synced(state: ChatData, response: SyncResponse): { state: ChatDa
       ...(result.pending_messages ?? []).map((dto) => toMessage(dto, 'pending')),
     ]
     next = withConversation(next, conversationId, (conversation) => merge(conversation, incoming))
-    const peerRead = result.peer_last_read_message_id
-    if (peerRead) next = withChannel(next, conversationId, (channel) => ({ ...channel, peerLastReadMessageId: peerRead }))
+    next = withoutSavedSends(next, incoming.filter((message) => message.status === 'saved'))
+    // The server leaves it out while either side has read receipts off, so an absent one clears the ✓✓.
+    const peerRead = result.peer_last_read_message_id ?? null
+    next = withChannel(next, conversationId, (channel) => ({ ...channel, peerLastReadMessageId: peerRead }))
     if (result.is_complete === false) reload.push(conversationId)
   }
   return { state: next, reload }

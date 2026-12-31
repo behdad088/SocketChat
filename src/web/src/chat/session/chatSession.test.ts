@@ -77,6 +77,59 @@ describe('startChatSession', () => {
     setChatApi(chatApi)
   })
 
+  it('the list loads after the first connect', async () => {
+    const api = fakeApi()
+    const hubs = fakeHub()
+    let connected!: () => void
+    session = startChatSession({
+      api,
+      createHub: (events) => {
+        const hub = hubs.createHub(events)
+        hub.start = vi.fn(() => new Promise<void>((resolve) => (connected = resolve)))
+        return hub
+      },
+      me: 'me',
+    })
+    await Promise.resolve()
+    expect(api.listChannels).not.toHaveBeenCalled()
+
+    connected()
+
+    await vi.waitFor(() => expect(api.listChannels).toHaveBeenCalledTimes(1))
+  })
+
+  it('loads the list without waiting when the first connect fails', async () => {
+    const api = fakeApi()
+    const hubs = fakeHub({ failFirstStart: true })
+
+    session = startChatSession({ api, createHub: hubs.createHub, me: 'me' })
+
+    await vi.waitFor(() => expect(api.listChannels).toHaveBeenCalledTimes(1))
+  })
+
+  it('loads the list again once a connect succeeds after the first failed', async () => {
+    const api = fakeApi()
+    const hubs = fakeHub({ failFirstStart: true })
+    session = startChatSession({ api, createHub: hubs.createHub, me: 'me' })
+    await vi.waitFor(() => expect(api.listChannels).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(useChatStore.getState().connection).toBe('disconnected'))
+
+    window.dispatchEvent(new Event('online'))
+
+    await vi.waitFor(() => expect(hubs.hub().start).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(api.listChannels).toHaveBeenCalledTimes(2))
+  })
+
+  it('handlers do nothing after stop', async () => {
+    const hubs = fakeHub()
+    const stopped = startChatSession({ api: fakeApi(), createHub: hubs.createHub, me: 'me' })
+    await stopped.stop()
+
+    hubs.hub().emit('messageReceived', received(1))
+
+    expect(useChatStore.getState().messages.C1).toBeUndefined()
+  })
+
   it('loads a conversation it does not know once when messages arrive for it', async () => {
     const api = fakeApi()
     const hubs = fakeHub()

@@ -33,7 +33,9 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
   store.startSession(me)
   // Failures surface in the list's Retry; settings load again on the next session.
   store.loadSettings().catch(() => {})
-  store.loadList('active', false).catch(() => {})
+  // The list loads once the hub is connected, so no change falls between its snapshot and the first live event.
+  // A first start that fails loads it early as well, and the first connect loads it again.
+  const loadList = () => void useChatStore.getState().loadList('active', false).catch(() => {})
 
   // A reconnect must never run as whoever signed in on another tab since.
   const accessToken = async () => {
@@ -56,7 +58,7 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
       .finally(() => loading.delete(conversationId))
   }
 
-  const events: ChatHubEvents = {
+  const handlers: ChatHubEvents = {
     messageReceived: (notification) => {
       useChatStore.getState().receiveMessage(notification)
       loadUnknownConversation(notification.conversationId)
@@ -74,6 +76,15 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
     },
     reconnected: () => void catchUp(checkpoints(useChatStore.getState())),
   }
+  // SignalR can still deliver an event after stop(); by then the store may belong to the next user.
+  const events = Object.fromEntries(
+    Object.entries(handlers).map(([name, handler]) => [
+      name,
+      (...args: unknown[]) => {
+        if (!stopped) (handler as (...values: unknown[]) => void)(...args)
+      },
+    ]),
+  ) as unknown as ChatHubEvents
 
   // Sends are resent first: sync's pending messages carry no correlation id, so a send the hub already took
   // would otherwise come back as a second copy beside the one marked "Not sent".
@@ -141,6 +152,7 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
     } catch {
       starting = false
       if (stopped) return
+      if (initial) loadList()
       useChatStore.getState().setConnection('disconnected')
       scheduleStart()
       return
@@ -150,6 +162,7 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
     const { messages, outbox } = useChatStore.getState()
     const first = !everConnected
     everConnected = true
+    if (first) loadList()
     if (!first || Object.keys(messages).length > 0 || Object.keys(outbox).length > 0) {
       void catchUp(checkpoints(useChatStore.getState()))
     }

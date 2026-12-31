@@ -26,9 +26,9 @@ self.addEventListener('notificationclick', (event) => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const open = windows.find((client) => new URL(client.url).origin === self.location.origin)
       if (!open) return self.clients.openWindow(url)
-      // navigate() rejects for a window this worker does not control yet; focusing it is the best left to do.
-      const navigated = await open.navigate(url).catch(() => null)
-      return (navigated ?? open).focus()
+      // The app routes the URL itself, which keeps its state; navigate() would reload the page.
+      await open.focus()
+      open.postMessage({ type: 'open-chat', url })
     })(),
   )
 })

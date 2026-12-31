@@ -117,13 +117,19 @@ function MessageBubble({ message, own, tick, onRetry, onError }: MessageBubblePr
           ))}
         </ul>
       )}
-      {own && tick === 'failed' && correlationId && (
+      {/* Only the device that started a send holds its correlation id, so only there can Retry reuse it. */}
+      {own && tick === 'failed' && (
         <p className="chat-bubble-failure">
-          Not sent ·{' '}
-          {message.failureReason === 'rate_limited' && <>You're sending messages too fast. ·{' '}</>}
-          <button type="button" className="chat-link-button" onClick={() => onRetry(correlationId)}>
-            Retry
-          </button>
+          Not sent
+          {correlationId && (
+            <>
+              {' · '}
+              {message.failureReason === 'rate_limited' && <>You're sending messages too fast. ·{' '}</>}
+              <button type="button" className="chat-link-button" onClick={() => onRetry(correlationId)}>
+                Retry
+              </button>
+            </>
+          )}
         </p>
       )}
       {own && tick === 'rejected' && (
