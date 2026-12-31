@@ -60,7 +60,7 @@ internal static class HostingExtensions
             .AddInMemoryIdentityResources(Config.IdentityResources)
             .AddInMemoryApiScopes(Config.ApiScopes)
             .AddInMemoryApiResources(Config.ApiResources)
-            .AddInMemoryClients(Config.Clients)
+            .AddInMemoryClients(Clients(builder.Configuration))
             .AddAspNetIdentity<ApplicationUser>();
 
         // In development use an ephemeral in-memory signing key so no key material
@@ -74,6 +74,14 @@ internal static class HostingExtensions
         // Accept this IdentityServer's own access tokens on local API endpoints
         // (scheme + "IdentityServerAccessToken" authorization policy).
         builder.Services.AddLocalApiAuthentication();
+
+        // The default local API scheme only accepts tokens carrying IdentityServerApi, which the sync client's
+        // token doesn't have.
+        builder.Services.AddAuthentication()
+            .AddLocalApi(UsersSyncEndpoints.SchemeName, options => options.ExpectedScope = Config.UsersReadScope);
+        builder.Services.AddAuthorization(options => options.AddPolicy(UsersSyncEndpoints.PolicyName, policy => policy
+            .AddAuthenticationSchemes(UsersSyncEndpoints.SchemeName)
+            .RequireAuthenticatedUser()));
 
         builder.Services.AddTransient<IProfileService, ProfileService>();
         builder.Services.AddTransient<IVerificationEmailService, MailKitService>();
@@ -92,6 +100,14 @@ internal static class HostingExtensions
             });
 
         return builder.Build();
+    }
+
+    private static IEnumerable<Duende.IdentityServer.Models.Client> Clients(IConfiguration configuration)
+    {
+        var profileSyncSecret = configuration["ProfileSync:ClientSecret"];
+        return string.IsNullOrEmpty(profileSyncSecret)
+            ? Config.Clients
+            : [..Config.Clients, Config.ProfileSyncClient(profileSyncSecret)];
     }
 
     public static WebApplication ConfigurePipeline(this WebApplication app)
@@ -114,6 +130,7 @@ internal static class HostingExtensions
 
         app.MapRazorPages();
         app.MapAccountEndpoints();
+        app.MapUsersSyncEndpoints();
 
         return app;
     }

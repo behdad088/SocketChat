@@ -37,6 +37,30 @@ public class ConfigTests
     }
 
     [Fact]
+    public void ApiScopesContainUsersRead()
+    {
+        // Act
+        var names = Config.ApiScopes.Select(s => s.Name).ToList();
+
+        // Assert
+        names.ShouldContain("identity.users.read");
+    }
+
+    [Fact]
+    public void ProfileSyncClientUsesClientCredentialsWithUsersReadOnly()
+    {
+        // Act
+        var client = Config.ProfileSyncClient("test-secret");
+
+        // Assert
+        client.ClientId.ShouldBe("chat-profile-sync");
+        client.AllowedGrantTypes.ShouldBe(GrantTypes.ClientCredentials);
+        client.AllowedScopes.ShouldBe(["identity.users.read"]);
+        client.RequireClientSecret.ShouldBeTrue();
+        client.ClientSecrets.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public void ClientsContainsAllFourConfiguredClients()
     {
         // Act

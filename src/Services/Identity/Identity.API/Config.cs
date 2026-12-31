@@ -26,6 +26,9 @@ public static class Config
         public const string Customer = "customer";
     }
 
+    public const string UsersReadScope = "identity.users.read";
+    public const string ProfileSyncClientId = "chat-profile-sync";
+
     private static class ScopeNames
     {
         public const string Chat = "chat";
@@ -40,8 +43,17 @@ public static class Config
     public static IEnumerable<ApiScope> ApiScopes =>
     [
         new(ScopeNames.Chat, "Chat Service"),
-        new(IdentityServerConstants.LocalApi.ScopeName, "Identity API")
+        new(IdentityServerConstants.LocalApi.ScopeName, "Identity API"),
+        new(UsersReadScope, "Identity users (read)")
     ];
+
+    public static Client ProfileSyncClient(string secret) => new()
+    {
+        ClientId = ProfileSyncClientId,
+        AllowedGrantTypes = GrantTypes.ClientCredentials,
+        ClientSecrets = { new Secret(secret.Sha256()) },
+        AllowedScopes = { UsersReadScope }
+    };
 
     public static IEnumerable<ApiResource> ApiResources =>
     [
