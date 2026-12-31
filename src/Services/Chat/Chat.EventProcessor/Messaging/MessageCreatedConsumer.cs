@@ -5,6 +5,7 @@ using Chat.Storage.Documents;
 using FluentValidation;
 using Marten;
 using MassTransit;
+using Microsoft.Extensions.Options;
 using Shared.OpenTelemetry;
 
 namespace Chat.EventProcessor.Messaging;
@@ -16,11 +17,11 @@ public sealed class MessageCreatedConsumer(
     IValidator<MessageCreatedEvent> validator,
     IChatEventPublisher publisher,
     TimeProvider timeProvider,
+    IOptions<ConsumerRetryOptions> retryOptions,
     Telemetry telemetry,
     ILogger<MessageCreatedConsumer> logger) : IConsumer<CloudEvent<MessageCreatedEvent>>
 {
     public const string QueueName = "chat.eventprocessor.message.created";
-    public const int RetryLimit = 10;
 
     public async Task Consume(ConsumeContext<CloudEvent<MessageCreatedEvent>> context)
     {
@@ -36,8 +37,9 @@ public sealed class MessageCreatedConsumer(
         {
             activity?.SetStatus(ActivityStatusCode.Error, exception.Message);
             activity?.AddException(exception);
-            // GetRetryAttempt() is 0 on the first delivery and counts retries, so RetryLimit is the last attempt.
-            if (exception is not ValidationException && context.GetRetryAttempt() == RetryLimit)
+            // GetRetryAttempt() is 0 on the first delivery and counts retries.
+            if (exception is not ValidationException
+                && retryOptions.Value.IsLastAttempt(exception, context.GetRetryAttempt()))
                 await TryPublishLastAttemptAsync(cloudEvent.Data!);
             throw;
         }

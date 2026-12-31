@@ -25,6 +25,7 @@ public class SendMessageTests(ChatApiFixture fixture)
         ["lowercase conversation id"] = request => request with { ConversationId = request.ConversationId.ToLowerInvariant() },
         ["blank content"] = request => request with { Content = "   " },
         ["content over 4000 characters"] = request => request with { Content = new string('a', 4001) },
+        ["content with a NUL character"] = request => request with { Content = "te\0st" },
         ["lowercase replied to"] = request => request with { RepliedTo = Ulid.NewUlid().ToString().ToLowerInvariant() },
         ["empty correlation id"] = request => request with { CorrelationId = "" },
         ["correlation id with a space"] = request => request with { CorrelationId = "has space" },

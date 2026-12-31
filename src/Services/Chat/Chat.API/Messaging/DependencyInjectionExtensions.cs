@@ -17,6 +17,7 @@ public static class DependencyInjectionExtensions
         services.TrySetConfiguration<RabbitMqConfigurations>(configuration, out var rabbitMqConfigurations);
 
         services.AddChatEventPublisher("urn:socketchat:chat-api");
+        services.AddConsumerRetry(configuration);
         // FastEndpoints only resolves validators that match an endpoint's request.
         services.AddSingleton<IValidator<MessageProcessedEvent>, MessageProcessedEventValidator>();
 
@@ -47,11 +48,7 @@ public static class DependencyInjectionExtensions
                     endpoint.UseRawJsonDeserializer(RawSerializerOptions.AnyMessageType, isDefault: true);
                     endpoint.Bind(MessageProcessedEvent.ExchangeName, exchange => exchange.ExchangeType = ExchangeType.Fanout);
 
-                    endpoint.UseMessageRetry(retry =>
-                    {
-                        retry.Ignore<ValidationException>();
-                        retry.Incremental(10, TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100));
-                    });
+                    endpoint.UseConsumerRetry(context);
 
                     endpoint.ConfigureConsumer<MessageProcessedConsumer>(context);
                 });
