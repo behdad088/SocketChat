@@ -1,3 +1,4 @@
+using Identity.API.RateLimiting;
 using Identity.API.Services.Account;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -9,10 +10,12 @@ namespace Identity.API.Pages.Account.ForgotPassword;
 public class Index : PageModel
 {
     private readonly IAccountService _accountService;
+    private readonly LoginNameRateLimiter _loginNames;
 
-    public Index(IAccountService accountService)
+    public Index(IAccountService accountService, LoginNameRateLimiter loginNames)
     {
         _accountService = accountService;
+        _loginNames = loginNames;
     }
 
     [BindProperty] public InputModel Input { get; set; } = default!;
@@ -32,6 +35,9 @@ public class Index : PageModel
             BindModel(Input.ReturnUrl);
             return Page();
         }
+
+        if (!_loginNames.TryTake(LoginNameScope.ForgotPassword, Input.Email))
+            return StatusCode(StatusCodes.Status429TooManyRequests);
 
         await _accountService.ForgotPasswordAsync(Input.Email!, Input.ReturnUrl);
 

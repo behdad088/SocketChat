@@ -24,6 +24,8 @@ public class ApiFactory(string postgresConnection, string rabbitMqUri) : WebAppl
         Environment.SetEnvironmentVariable("RabbitMQ__Password", "rabbitmq");
         Environment.SetEnvironmentVariable("Outbox__PollIntervalSeconds", "1");
         Environment.SetEnvironmentVariable("Outbox__PublishTimeoutSeconds", "2");
+        Environment.SetEnvironmentVariable("RateLimits__TokenPerMinute", "100000");
+        Environment.SetEnvironmentVariable("RateLimits__LoginNamePerMinute", "100000");
 
         builder.UseEnvironment("Development");
 
