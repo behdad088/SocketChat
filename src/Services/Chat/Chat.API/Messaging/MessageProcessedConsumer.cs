@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Chat.Api.Hubs;
-using Chat.Api.Push;
 using Chat.Api.Redis;
 using Chat.Messaging;
 using FluentValidation;
@@ -14,7 +13,6 @@ public sealed class MessageProcessedConsumer(
     IHubContext<ChatHub, IChatClient> hub,
     IValidator<MessageProcessedEvent> validator,
     IPendingMessageCache pendingCache,
-    MessageNotifier notifier,
     Telemetry telemetry,
     ILogger<MessageProcessedConsumer> logger) : IConsumer<CloudEvent<MessageProcessedEvent>>
 {
@@ -38,13 +36,7 @@ public sealed class MessageProcessedConsumer(
 
     private async Task ProcessAsync(CloudEvent<MessageProcessedEvent> cloudEvent, CancellationToken ct)
     {
-        if (cloudEvent.Type != MessageProcessedEvent.CloudEventType)
-            throw new ValidationException(
-                $"CloudEvent {cloudEvent.Id} has type '{cloudEvent.Type}', expected '{MessageProcessedEvent.CloudEventType}'.");
-
-        var @event = cloudEvent.Data
-                     ?? throw new ValidationException($"CloudEvent {cloudEvent.Id} has no data.");
-        await validator.ValidateAndThrowAsync(@event, ct);
+        var @event = await validator.ValidatedDataAsync(cloudEvent, ct);
 
         try
         {
@@ -61,13 +53,29 @@ public sealed class MessageProcessedConsumer(
         await clients.MessageProcessed(
             new MessageProcessedNotification(@event.MessageId, @event.ConversationId, @event.Status, @event.Reason));
 
-        await notifier.NotifyAsync(@event, ct);
-
         logger.LogInformation(
             "Notified {Status} for message {MessageId} from {CloudEventType} {CloudEventId}",
             @event.Status,
             @event.MessageId,
             MessageProcessedEvent.CloudEventType,
             cloudEvent.Id);
+    }
+}
+
+public static class MessageProcessedValidation
+{
+    public static async Task<MessageProcessedEvent> ValidatedDataAsync(
+        this IValidator<MessageProcessedEvent> validator,
+        CloudEvent<MessageProcessedEvent> cloudEvent,
+        CancellationToken ct)
+    {
+        if (cloudEvent.Type != MessageProcessedEvent.CloudEventType)
+            throw new ValidationException(
+                $"CloudEvent {cloudEvent.Id} has type '{cloudEvent.Type}', expected '{MessageProcessedEvent.CloudEventType}'.");
+
+        var @event = cloudEvent.Data
+                     ?? throw new ValidationException($"CloudEvent {cloudEvent.Id} has no data.");
+        await validator.ValidateAndThrowAsync(@event, ct);
+        return @event;
     }
 }
