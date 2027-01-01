@@ -61,6 +61,10 @@ public static class DependencyInjectionExtensions
         services.AddSingleton<SavePushSubscriptionCommand>();
         services.AddSingleton<SavePushSubscription>(sp => sp.GetRequiredService<SavePushSubscriptionCommand>().Execute);
 
+        services.AddSingleton<TrimPushSubscriptionsCommand>();
+        services.AddSingleton<TrimPushSubscriptions>(
+            sp => sp.GetRequiredService<TrimPushSubscriptionsCommand>().Execute);
+
         services.AddSingleton<DeletePushSubscriptionCommand>();
         services.AddSingleton<DeletePushSubscription>(
             sp => sp.GetRequiredService<DeletePushSubscriptionCommand>().Execute);

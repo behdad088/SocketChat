@@ -36,7 +36,7 @@ public sealed partial class ChatHub
             return MessageState.Pending;
 
         // The message can be saved, and its pending entry removed, between the first load and the pending check.
-        (var saved, isDown) = isDown ? (null, true) : await TryLoadMessageAsync(session, messageId, ct);
+        (var saved, isDown) = await TryLoadMessageAsync(session, messageId, ct);
         if (isDown)
             throw HubErrors.Of(HubErrors.Unavailable);
 
@@ -46,12 +46,16 @@ public sealed partial class ChatHub
     private async Task<(MessageDocument? Message, bool IsDown)> TryLoadMessageAsync(
         IQuerySession session, string messageId, CancellationToken ct)
     {
+        if (_databaseDown)
+            return (null, true);
+
         try
         {
             return (await session.LoadAsync<MessageDocument>(messageId, ct), false);
         }
         catch (Exception exception) when (ConsumerRetryOptions.IsOutage(exception))
         {
+            _databaseDown = true;
             logger.LogWarning(exception, "Could not load message {MessageId}", messageId);
             return (null, true);
         }

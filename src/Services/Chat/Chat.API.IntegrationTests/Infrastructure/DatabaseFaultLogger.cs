@@ -15,9 +15,10 @@ public sealed class DatabaseFaultLogger(ChatFaults faults) : IMartenLogger, IMar
     {
     }
 
-    public void OnBeforeExecute(NpgsqlCommand command) => ThrowIfDown();
+    public void OnBeforeExecute(NpgsqlCommand command) => ThrowIfDown(command.CommandText);
 
-    public void OnBeforeExecute(NpgsqlBatch batch) => ThrowIfDown();
+    public void OnBeforeExecute(NpgsqlBatch batch) =>
+        ThrowIfDown(string.Join(";", batch.BatchCommands.Cast<NpgsqlBatchCommand>().Select(command => command.CommandText)));
 
     public void LogSuccess(NpgsqlCommand command)
     {
@@ -43,9 +44,12 @@ public sealed class DatabaseFaultLogger(ChatFaults faults) : IMartenLogger, IMar
     {
     }
 
-    private void ThrowIfDown()
+    private void ThrowIfDown(string sql)
     {
-        if (faults.DatabaseFails)
-            throw new NpgsqlException("test", new SocketException((int)SocketError.ConnectionRefused));
+        if (!faults.DatabaseFails)
+            return;
+
+        faults.RecordRefusedCommand(sql);
+        throw new NpgsqlException("test", new SocketException((int)SocketError.ConnectionRefused));
     }
 }

@@ -1,6 +1,9 @@
 using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Hubs;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Chat.API.IntegrationTests.Hubs;
 
@@ -106,6 +109,16 @@ public class TypingTests(ChatApiFixture fixture)
 
         using (fixture.Faults.FailDatabase())
             await Should.NotThrowAsync(() => TypingAsync(chat.SenderConnection, chat.ConversationId, true));
+    }
+
+    [Fact]
+    public async Task Typing_WhenThePushFails_CompletesWithoutAnError()
+    {
+        await using var host = fixture.CreateHost().WithWebHostBuilder(builder => builder.ConfigureTestServices(
+            services => services.AddSingleton<HubLifetimeManager<ChatHub>, ThrowingTypingLifetimeManager>()));
+        await using var chat = await fixture.ChatAsync(host);
+
+        await Should.NotThrowAsync(() => TypingAsync(chat.SenderConnection, chat.ConversationId, true));
     }
 
     private static Task TypingAsync(HubConnection connection, string conversationId, bool isTyping) =>

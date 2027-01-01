@@ -110,6 +110,34 @@ public class PushSubscriptionTests(ChatApiFixture fixture)
         (await LoadAsync(endpoint)).ShouldBeNull();
     }
 
+    [Fact]
+    public async Task Save_ByADeletedUser_Returns403()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        await fixture.Seed.DeleteProfileAsync(caller);
+        var endpoint = NewEndpoint();
+
+        using var response = await SaveAsync(caller, Body(endpoint));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await LoadAsync(endpoint)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Delete_ByADeletedUser_StillRemoves()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        var endpoint = NewEndpoint();
+        (await SaveAsync(caller, Body(endpoint))).Dispose();
+        await fixture.Seed.DeleteProfileAsync(caller);
+        await StoreAsync(caller, endpoint);
+
+        using var response = await DeleteAsync(caller, endpoint);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await LoadAsync(endpoint)).ShouldBeNull();
+    }
+
     private static string NewEndpoint() => $"https://push.test/{Guid.NewGuid():N}";
 
     private static object Body(string endpoint, string auth = "tBHItJI5svbpez7KI4CCXg") => new
@@ -136,6 +164,21 @@ public class PushSubscriptionTests(ChatApiFixture fixture)
             Content = JsonContent.Create(new { endpoint })
         };
         return await client.SendAsync(request);
+    }
+
+    private async Task StoreAsync(string userId, string endpoint)
+    {
+        await using var session = fixture.Factory.Services.GetRequiredService<IDocumentStore>().LightweightSession();
+        session.Store(new PushSubscriptionDocument
+        {
+            Id = PushSubscriptionDocument.CreateId(endpoint),
+            UserId = userId,
+            Endpoint = endpoint,
+            P256dh = "p256dh",
+            Auth = "auth",
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        await session.SaveChangesAsync();
     }
 
     private async Task<PushSubscriptionDocument?> LoadAsync(string endpoint)

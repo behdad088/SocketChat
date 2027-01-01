@@ -47,3 +47,5 @@ account, its endpoint moves to that account.
   home screen.
 - The dev VAPID pair in `docker-compose.override.yml` is for local use only. Production keys come from configuration
   and are never committed.
+- Rolling back to a build without the push consumer leaves `chat.api.message.processed.push` bound with nothing
+  reading it, so it fills up. Delete the queue by hand after such a rollback.

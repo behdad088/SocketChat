@@ -27,6 +27,10 @@ public sealed partial class ChatHub(
     public const string Path = "/hubs/chat";
     public const string RedisChannelPrefix = "socketchat.chat:";
 
+    // SignalR creates a hub per invocation, so this covers one call: a hanging database costs it one timeout, not one
+    // per check.
+    private bool _databaseDown;
+
     private string CallerId => Context.UserIdentifier!;
 
     private async Task TakeOrThrowAsync(RateLimitedAction action)

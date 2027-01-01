@@ -4,6 +4,9 @@ using System.Text.Json;
 using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Authentication;
 using Chat.Api.Hubs;
+using Chat.Storage.Documents;
+using Marten;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Chat.API.IntegrationTests.Features;
 
@@ -69,6 +72,18 @@ public class SettingsTests(ChatApiFixture fixture)
 
         (await PutAsync(caller, new { read_receipts = false }, [ChatPermissions.Read]))
             .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Put_ByADeletedUser_Returns403()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        await fixture.Seed.DeleteProfileAsync(caller);
+
+        (await PutAsync(caller, new { read_receipts = false })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        await using var session = fixture.Factory.Services.GetRequiredService<IDocumentStore>().QuerySession();
+        (await session.LoadAsync<UserSettingsDocument>(caller)).ShouldBeNull();
     }
 
     private async Task<HttpResponseMessage> PutAsync(string caller, object body, string[]? permissions = null)

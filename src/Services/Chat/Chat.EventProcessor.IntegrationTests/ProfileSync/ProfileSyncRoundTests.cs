@@ -53,6 +53,23 @@ public class ProfileSyncRoundTests(EventProcessorFixture fixture) : IAsyncLifeti
     }
 
     [Fact]
+    public async Task Round_WhenTheCursorCycles_Stops()
+    {
+        var id = Guid.NewGuid().ToString();
+        await fixture.StoreProfileAsync(new ProfileDocument
+        {
+            Id = id, Username = "test.user", Email = "test@test.com", Version = 1
+        });
+        var round = RoundWith(_ => new CyclingIdentityUsers());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var result = await round.RunAsync(timeout.Token);
+
+        result.Erased.ShouldBe(0);
+        (await fixture.LoadProfileAsync(id))!.IsDeleted.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task CreatesProfilesMissingFromChat()
     {
         var user = Record(version: 0);
@@ -315,6 +332,19 @@ public class ProfileSyncRoundTests(EventProcessorFixture fixture) : IAsyncLifeti
         {
             ct.ThrowIfCancellationRequested();
             return Task.FromResult(new IdentityUserPage([], "stuck"));
+        }
+
+        public Task<IReadOnlyList<IdentityUserRecord>> QueryAsync(IReadOnlyCollection<string> ids, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<IdentityUserRecord>>([]);
+    }
+
+    // The pages after the first point back and forth between two cursors.
+    private sealed class CyclingIdentityUsers : IIdentityUsers
+    {
+        public Task<IdentityUserPage> ListAsync(string? after, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(new IdentityUserPage([], after == "a" ? "b" : "a"));
         }
 
         public Task<IReadOnlyList<IdentityUserRecord>> QueryAsync(IReadOnlyCollection<string> ids, CancellationToken ct) =>

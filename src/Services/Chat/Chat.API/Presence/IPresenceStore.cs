@@ -17,7 +17,6 @@ public interface IPresenceStore
 
     Task<IReadOnlySet<string>> OnlineAmongAsync(IReadOnlyCollection<string> userIds);
 
-    // Returns how many connections it expired.
     Task<int> ExpireConnectionsAsync(int max);
 
     // Claims each due check for OfflineClaimLease: one caller gets it, and it comes due again unless completed.

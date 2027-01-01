@@ -1,5 +1,6 @@
 using Chat.Api.Authentication;
 using Chat.Storage.Commands;
+using Chat.Storage.Documents;
 using Marten;
 
 namespace Chat.Api.Features.Push.SavePushSubscription;
@@ -7,6 +8,7 @@ namespace Chat.Api.Features.Push.SavePushSubscription;
 public class Endpoint(
     IDocumentStore store,
     Chat.Storage.Commands.SavePushSubscription savePushSubscription,
+    TrimPushSubscriptions trimPushSubscriptions,
     TimeProvider timeProvider) : Endpoint<Request>
 {
     public override void Configure()
@@ -18,10 +20,27 @@ public class Endpoint(
 
     public override async Task HandleAsync(Request req, CancellationToken ct)
     {
-        await using var session = store.LightweightSession();
-        await savePushSubscription(session, new SavePushSubscriptionParameters(
-            User.UserId(), req.Endpoint!, req.Keys!.P256dh!, req.Keys.Auth!, timeProvider.GetUtcNow()), ct);
-        await session.SaveChangesAsync(ct);
+        var caller = User.UserId();
+        await using (var session = store.LightweightSession())
+        {
+            if (await session.LoadAsync<ProfileDocument>(caller, ct) is { IsDeleted: true })
+            {
+                await Send.ForbiddenAsync(ct);
+                return;
+            }
+
+            await savePushSubscription(session, new SavePushSubscriptionParameters(
+                caller, req.Endpoint!, req.Keys!.P256dh!, req.Keys.Auth!, timeProvider.GetUtcNow()), ct);
+            await session.SaveChangesAsync(ct);
+        }
+
+        // Trimmed after the save commits, so saves racing each other all count.
+        await using (var session = store.LightweightSession())
+        {
+            await trimPushSubscriptions(session, caller, ct);
+            await session.SaveChangesAsync(ct);
+        }
+
         await Send.NoContentAsync(ct);
     }
 }

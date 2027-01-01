@@ -58,19 +58,20 @@ public sealed class ProfileSyncRound(
         return result;
     }
 
-    // Null when Identity's paging stops advancing.
+    // Null when Identity's paging comes back to a cursor it already returned.
     private async Task<Dictionary<string, int>?> ListIdentityAsync(IIdentityUsers identityUsers, CancellationToken ct)
     {
         var versions = new Dictionary<string, int>();
+        var seen = new HashSet<string>();
         string? after = null;
         do
         {
             var page = await identityUsers.ListAsync(after, ct);
             foreach (var user in page.Users)
                 versions[user.Id] = user.Version;
-            if (page.Next is not null && page.Next == after)
+            if (page.Next is not null && !seen.Add(page.Next))
             {
-                logger.LogWarning("Profile sync stopped: Identity returned the cursor {Cursor} again", after);
+                logger.LogWarning("Profile sync stopped: Identity returned the cursor {Cursor} again", page.Next);
                 return null;
             }
 

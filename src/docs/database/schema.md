@@ -202,8 +202,8 @@ own channel row) only while both have `ReadReceipts` on. The API returns it as `
 A browser that turned on notifications in the web app. A browser profile has one push endpoint, so the endpoint is the
 identity: saving an endpoint that another user holds moves it to the caller (the browser signed into another account).
 A subscription the push service answers `404` or `410` for is deleted.
-A user keeps at most 10 subscriptions: saving another deletes the user's oldest by `CreatedAt`, and saving an
-endpoint again refreshes its `CreatedAt`.
+A user keeps at most 10 subscriptions: after a save commits, everything past the user's newest 10 by `CreatedAt` is
+deleted, and saving an endpoint again refreshes its `CreatedAt`. A deleted user's saves are refused with `403`.
 
 ## schema
 `mt_doc_pushsubscriptiondocument`

@@ -100,12 +100,16 @@ public sealed partial class ChatHub
     // While Postgres is down the check is left to PersistMessage, which refuses a deleted recipient.
     private async Task<bool> IsDeletedAsync(IQuerySession session, string recipientId, CancellationToken ct)
     {
+        if (_databaseDown)
+            return false;
+
         try
         {
             return await session.LoadAsync<ProfileDocument>(recipientId, ct) is { IsDeleted: true };
         }
         catch (Exception exception) when (ConsumerRetryOptions.IsOutage(exception))
         {
+            _databaseDown = true;
             logger.LogWarning(exception, "Could not check whether user {UserId} is deleted", recipientId);
             return false;
         }
@@ -115,12 +119,16 @@ public sealed partial class ChatHub
     // persisted without saving it twice.
     private async Task<bool> IsSavedAsync(IQuerySession session, string messageId, CancellationToken ct)
     {
+        if (_databaseDown)
+            return false;
+
         try
         {
             return await session.LoadAsync<MessageDocument>(messageId, ct) is not null;
         }
         catch (Exception exception) when (ConsumerRetryOptions.IsOutage(exception))
         {
+            _databaseDown = true;
             logger.LogWarning(exception, "Could not check whether message {MessageId} is saved", messageId);
             return false;
         }

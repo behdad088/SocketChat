@@ -23,7 +23,8 @@ public sealed class OrderingLabFixture : IAsyncLifetime
         await _rabbitMq.StartAsync();
         var result = await _rabbitMq.ExecAsync(["rabbitmq-plugins", "enable", ConsistentHashPlugin]);
         if (result.ExitCode != 0)
-            throw new InvalidOperationException($"Could not enable {ConsistentHashPlugin}: {result.Stderr}");
+            throw new InvalidOperationException(
+                $"Could not enable {ConsistentHashPlugin} (exit {result.ExitCode}): {result.Stdout}{result.Stderr}");
     }
 
     public Task DisposeAsync() => _rabbitMq.DisposeAsync().AsTask();

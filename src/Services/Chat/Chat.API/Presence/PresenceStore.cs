@@ -99,8 +99,8 @@ public sealed class PresenceStore(
 
     public Task DisconnectAsync(string userId, string connectionId) => RunAsync(async () =>
     {
-        await Database.SortedSetRemoveAsync(ConnectionsKey, Member(userId, connectionId));
         await RemoveConnectionAsync(userId, connectionId, Now() + (long)Options.OfflineGrace.TotalMilliseconds);
+        await Database.SortedSetRemoveAsync(ConnectionsKey, Member(userId, connectionId));
     });
 
     // A connection the store lost (Redis restarted, or a late heartbeat let it expire) is added back as a new one.
@@ -122,8 +122,6 @@ public sealed class PresenceStore(
             return counts.Where(count => count.Live > 0).Select(count => count.UserId).ToHashSet();
         });
 
-    // The check is queued before the connection leaves the shared set, so a failure in between leaves the
-    // connection to be expired again.
     public Task<int> ExpireConnectionsAsync(int max) => RunAsync(async () =>
     {
         var now = Now();
@@ -174,6 +172,8 @@ public sealed class PresenceStore(
         return DateTimeOffset.FromUnixTimeMilliseconds(lastOnline);
     }
 
+    // Callers run this before the connection leaves the shared set, so a failure in between leaves the connection
+    // to be expired again.
     private async Task RemoveConnectionAsync(string userId, string connectionId, long offlineDue)
     {
         var lastOnline = offlineDue - (long)Options.OfflineGrace.TotalMilliseconds;
