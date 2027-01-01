@@ -282,7 +282,8 @@ public class PresenceTests(ChatApiFixture fixture)
         public Task<IReadOnlySet<string>> OnlineAmongAsync(IReadOnlyCollection<string> userIds) =>
             Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
 
-        public Task<int> ExpireConnectionsAsync(int max) => Task.FromResult(0);
+        public Task<IReadOnlyList<PresenceConnection>> ExpireConnectionsAsync(int max) =>
+            Task.FromResult<IReadOnlyList<PresenceConnection>>([]);
 
         public Task<IReadOnlyList<DueOffline>> TakeDueOfflineAsync(int max)
         {

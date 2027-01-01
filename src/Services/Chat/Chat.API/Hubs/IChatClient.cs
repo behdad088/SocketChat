@@ -17,4 +17,14 @@ public interface IChatClient
     Task SettingsUpdated(SettingsNotification notification);
 
     Task TypingChanged(TypingNotification notification);
+
+    Task IncomingCall(IncomingCallNotification notification);
+
+    Task CallAccepted(CallAcceptedNotification notification);
+
+    Task CallSignal(CallSignalNotification notification);
+
+    Task CallUpdated(CallUpdatedNotification notification);
+
+    Task CallEnded(CallEndedNotification notification);
 }

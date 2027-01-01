@@ -17,9 +17,8 @@ public sealed class MessageNotifier(
     IDocumentStore store,
     GetProfiles getProfiles,
     ListPushSubscriptions listPushSubscriptions,
-    DeletePushSubscription deletePushSubscription,
     IPresenceStore presenceStore,
-    IWebPushSender sender,
+    PushDelivery delivery,
     IOptions<WebPushOptions> options,
     ILogger<MessageNotifier> logger)
 {
@@ -75,8 +74,7 @@ public sealed class MessageNotifier(
             : message.Content[..PreviewLength]));
         var pushOptions = new PushMessageOptions(Ttl, "high", @event.ConversationId);
 
-        await Task.WhenAll(subscriptions.Select(subscription =>
-            SendAsync(subscription, recipientId, payload, pushOptions, ct)));
+        await delivery.SendAsync(recipientId, subscriptions, payload, pushOptions, ct);
     }
 
     // When presence can't be read the push is sent: a duplicate beats a missed notification.
@@ -90,29 +88,6 @@ public sealed class MessageNotifier(
         {
             logger.LogWarning(exception, "Could not read presence before pushing to user {UserId}", userId);
             return false;
-        }
-    }
-
-    private async Task SendAsync(
-        PushSubscriptionDocument subscription,
-        string recipientId,
-        string payload,
-        PushMessageOptions pushOptions,
-        CancellationToken ct)
-    {
-        try
-        {
-            var result = await sender.SendAsync(subscription, payload, pushOptions, ct);
-            if (result != PushSendResult.Gone)
-                return;
-
-            await using var session = store.LightweightSession();
-            deletePushSubscription(session, new DeletePushSubscriptionParameters(subscription.Endpoint, recipientId));
-            await session.SaveChangesAsync(ct);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            logger.LogWarning(exception, "Could not push message to subscription {SubscriptionId}", subscription.Id);
         }
     }
 

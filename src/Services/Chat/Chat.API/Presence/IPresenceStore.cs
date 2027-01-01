@@ -17,7 +17,7 @@ public interface IPresenceStore
 
     Task<IReadOnlySet<string>> OnlineAmongAsync(IReadOnlyCollection<string> userIds);
 
-    Task<int> ExpireConnectionsAsync(int max);
+    Task<IReadOnlyList<PresenceConnection>> ExpireConnectionsAsync(int max);
 
     // Claims each due check for OfflineClaimLease: one caller gets it, and it comes due again unless completed.
     // Users that have a live connection again are not returned.

@@ -1,3 +1,4 @@
+using Chat.Api.Calls;
 using Chat.Api.Presence;
 using Chat.Api.RateLimiting;
 using Chat.Api.Redis;
@@ -22,6 +23,7 @@ public sealed partial class ChatHub(
     ConnectionRegistry registry,
     PresenceAnnouncer presenceAnnouncer,
     IRateLimiter rateLimiter,
+    CallReferee calls,
     ILogger<ChatHub> logger) : Hub<IChatClient>
 {
     public const string Path = "/hubs/chat";

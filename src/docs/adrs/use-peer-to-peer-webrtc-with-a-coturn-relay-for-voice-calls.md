@@ -58,6 +58,37 @@ Calls are peer-to-peer WebRTC. The signalling goes over ChatHub. A self-hosted c
 - **Local development:** coturn advertises `127.0.0.1` as its external address, and Docker publishes the ports. A
   relay-only call between two tabs on one laptop then connects.
 
+### Call state in Redis
+
+| Key | Type | Holds |
+| --- | --- | --- |
+| `chat:call:{<callId>}` | hash | conversation, caller, callee, state, both bound connections, times, and, once ended, the outcome, duration and entry message id |
+| `chat:call:user:{<userId>}` | string | the user's active call id: the busy lock |
+| `chat:call:deadlines` | sorted set | `<kind>:<callId>` members, scored by when they are due |
+
+Every key expires after 6 h at the latest, so a bug can never leave a user busy for ever.
+
+- **The hash is the truth. The deadline set only wakes the sweeper.** The sweeper claims a due member by moving its
+  score forward by a lease (10 s). It then reads the hash and acts only if the call still matches: a ring deadline
+  ends a call that is still ringing, and does nothing to one that was accepted. A claimed member that isn't
+  cancelled comes due again after the lease. For the entry deadline, that lease is the retry interval.
+- **No script spans two hash slots,** so the store works on Redis Cluster, as the rest of Chat.API's Redis code does.
+  The atomic part of each change is a script on the call's hash. Steps that touch other keys are ordered so that
+  repeating them is safe.
+- **Ending a call:**
+
+  | Step | A crash after it leaves |
+  | --- | --- |
+  | 1. Schedule the entry deadline (5 s). | A wake-up for a call that hasn't ended. The sweeper drops it. |
+  | 2. Set the hash to `ended` with the outcome, the duration and a new entry message id, if the state allows it. This is the single place that decides the one ending. | An ended call whose users are still locked. The entry deadline releases them and publishes the entry. |
+  | 3. Release both busy locks, each only while it still holds this call. | The same: the entry deadline publishes. |
+  | 4. Send `CallEnded` to every tab of both users. | The same. |
+  | 5. Publish the entry (the pending cache, then `MessageCreated`). | A published entry whose hash remains. The retry publishes it again with the same message id, and the EventProcessor saves it once. |
+  | 6. Delete the hash and the entry deadline. | Nothing. |
+
+- **Starting a call** creates the hash and the ring deadline before it takes the busy locks. A crash between the steps
+  then ends the call at the ring deadline and releases whatever was locked, so no lock is ever stranded.
+
 ### Alternatives considered
 
 - **A self-hosted SFU (LiveKit) and its SDK.** All audio goes through the server, and the SDK handles connecting,

@@ -80,7 +80,7 @@ public class ChatApiFixture : IAsyncLifetime
 
     // Limits high enough that no test reaches one unless it sets its own.
     private static readonly string[] RateLimitJars =
-        ["SendBurst", "SendHourly", "Edit", "LookupMinute", "LookupDaily", "NewChat", "Requests"];
+        ["SendBurst", "SendHourly", "Edit", "LookupMinute", "LookupDaily", "NewChat", "Requests", "Call", "CallSignal"];
 
     public WebApplicationFactory<Chat.Api.Program> CreateHost() =>
         new WebApplicationFactory<Chat.Api.Program>().WithWebHostBuilder(builder => RateLimitJars
@@ -97,6 +97,13 @@ public class ChatApiFixture : IAsyncLifetime
             .UseSetting("Turn:Secret", TestTurn.Secret)
             .UseSetting("Turn:StunUrls:0", TestTurn.StunUrl)
             .UseSetting("Turn:TurnUrls:0", TestTurn.TurnUrl)
+            .UseSetting("Calls:RingTimeout", "00:00:03")
+            .UseSetting("Calls:ConnectTimeout", "00:00:02")
+            .UseSetting("Calls:RejoinGrace", "00:00:02")
+            .UseSetting("Calls:PushDelay", "00:00:00.5")
+            .UseSetting("Calls:EntryFirstRetry", "00:00:00.3")
+            .UseSetting("Calls:ClaimLease", "00:00:00.5")
+            .UseSetting("Calls:SweepInterval", "00:00:00.1")
             .ConfigureTestServices(services =>
             {
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
@@ -147,16 +154,21 @@ public class ChatApiFixture : IAsyncLifetime
                 });
             }));
 
-    public async Task<HubConnection> ConnectAsync(WebApplicationFactory<Chat.Api.Program> host, string? token)
+    public static HubConnection BuildConnection(WebApplicationFactory<Chat.Api.Program> host, string? token)
     {
         var url = token is null ? $"http://localhost{ChatHub.Path}" : $"http://localhost{ChatHub.Path}?access_token={token}";
-        var connection = new HubConnectionBuilder()
+        return new HubConnectionBuilder()
             .WithUrl(url, options =>
             {
                 options.Transports = HttpTransportType.LongPolling;
                 options.HttpMessageHandlerFactory = _ => host.Server.CreateHandler();
             })
             .Build();
+    }
+
+    public async Task<HubConnection> ConnectAsync(WebApplicationFactory<Chat.Api.Program> host, string? token)
+    {
+        var connection = BuildConnection(host, token);
         try
         {
             await connection.StartAsync();

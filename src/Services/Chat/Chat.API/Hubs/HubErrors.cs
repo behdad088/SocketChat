@@ -13,6 +13,7 @@ public static class HubErrors
     public const string Conflict = "conflict";
     public const string Unavailable = "unavailable";
     public const string RateLimited = "rate_limited";
+    public const string Busy = "busy";
 
     public static HubException Of(string code) => new(code);
 }

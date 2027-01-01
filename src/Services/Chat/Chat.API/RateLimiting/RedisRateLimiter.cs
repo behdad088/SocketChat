@@ -78,6 +78,8 @@ public sealed class RedisRateLimiter(
             RateLimitedAction.NewChat => [("new-chat", limits.NewChat)],
             RateLimitedAction.Request => [("requests", limits.Requests)],
             RateLimitedAction.Typing => [("typing", limits.Typing)],
+            RateLimitedAction.Call => [("call", limits.Call)],
+            RateLimitedAction.CallSignal => [("call-signal", limits.CallSignal)],
             _ => throw new ArgumentOutOfRangeException(nameof(action), action, null)
         };
     }

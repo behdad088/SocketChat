@@ -12,6 +12,7 @@ public sealed class PresenceService(
     SetLastOnline setLastOnline,
     TimeProvider timeProvider,
     IOptions<PresenceOptions> options,
+    IEnumerable<IConnectionLossListener> lossListeners,
     ILogger<PresenceService> logger) : BackgroundService
 {
     private PresenceOptions Options => options.Value;
@@ -30,7 +31,10 @@ public sealed class PresenceService(
     {
         for (var batch = 0; batch < Options.SweepMaxBatches; batch++)
         {
-            if (await presenceStore.ExpireConnectionsAsync(Options.SweepBatchSize) < Options.SweepBatchSize)
+            var expired = await presenceStore.ExpireConnectionsAsync(Options.SweepBatchSize);
+            foreach (var connection in expired)
+                await ReportLostAsync(connection, ct);
+            if (expired.Count < Options.SweepBatchSize)
                 break;
         }
 
@@ -66,6 +70,23 @@ public sealed class PresenceService(
         // A reconnect that landed after the offline check announced "online" before this "offline".
         if (await IsOnlineAsync(offline.UserId))
             await AnnounceAsync(offline.UserId, true, null, ct);
+    }
+
+    private async Task ReportLostAsync(PresenceConnection connection, CancellationToken ct)
+    {
+        foreach (var listener in lossListeners)
+        {
+            try
+            {
+                await listener.ConnectionLostAsync(connection, ct);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogWarning(
+                    exception, "Could not report the lost connection {ConnectionId} of user {UserId}",
+                    connection.ConnectionId, connection.UserId);
+            }
+        }
     }
 
     private async Task SaveLastOnlineAsync(DueOffline offline, CancellationToken ct)
