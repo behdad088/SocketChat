@@ -3,7 +3,7 @@ import { emptyChatData, type ChatData, type OutboxEntry } from '../../model.ts'
 import { channelDto, messageId, received } from '../../../test/chatFixtures.ts'
 import { selectChatList } from '../selectors.ts'
 import { channelLoaded } from './channels.ts'
-import { messageProcessed, messageReceived } from './messages.ts'
+import { localId, messageProcessed, messageReceived } from './messages.ts'
 import { retryStarted, sendAccepted, sendFailed, sendStarted } from './outbox.ts'
 
 const base: ChatData = channelLoaded(
@@ -30,6 +30,15 @@ describe('sendStarted', () => {
     expect(state.messages.C1.byId['local:corr-1']).toMatchObject({ status: 'sending', senderId: 'me', content: 'Hello', correlationId: 'corr-1' })
     expect(state.channels.C1).toMatchObject({ latestMessageBody: 'Hello', lastMessageAt: '2026-12-30T12:00:00.000Z' })
     expect(state.outbox['corr-1']).toEqual(entry)
+  })
+
+  it('two in-flight sends keep their order', () => {
+    const first = { ...entry, correlationId: 'b', tempId: localId(1_000, 'b'), startedAt: 1_000 }
+    const second = { ...entry, correlationId: 'a', tempId: localId(2_000, 'a'), startedAt: 2_000 }
+
+    const state = sendStarted(sendStarted(base, first), second)
+
+    expect(state.messages.C1.order).toEqual([first.tempId, second.tempId])
   })
 })
 

@@ -4,8 +4,8 @@ import { emptyChatData, type ChatData, type OutboxEntry } from '../../model.ts'
 import { MIN_ULID } from '../../ulid.ts'
 import { channelDto, messageDto, messageId, received } from '../../../test/chatFixtures.ts'
 import { channelLoaded } from './channels.ts'
-import { historyLoaded, messageReceived } from './messages.ts'
-import { sendFailed, sendStarted } from './outbox.ts'
+import { historyLoaded, messageProcessed, messageReceived } from './messages.ts'
+import { sendAccepted, sendFailed, sendStarted } from './outbox.ts'
 import { checkpoints, expireOldSends, settingsUpdated, synced, unconfirmedSends } from './sync.ts'
 
 const loaded = (ids: number[], extra: Parameters<typeof messageDto>[1] = {}): ChatData =>
@@ -42,6 +42,18 @@ describe('checkpoints', () => {
 
   it('stays below the oldest pending message', () => {
     const state = messageReceived(messageReceived(loaded([1, 2, 5]), received(3)), received(6))
+
+    expect(checkpoints(state)[0].last_seen_id).toBe(messageId(2))
+  })
+
+  it('a failed peer message bounds the checkpoint', () => {
+    const withFailed = messageProcessed(messageReceived(loaded([1, 2]), received(3)), {
+      messageId: messageId(3),
+      conversationId: 'C1',
+      status: 'failed',
+      reason: null,
+    })
+    const state = historyLoaded(withFailed, 'C1', { messages: [messageDto(5)], next_before: null }, false)
 
     expect(checkpoints(state)[0].last_seen_id).toBe(messageId(2))
   })
@@ -113,13 +125,32 @@ describe('synced', () => {
     expect(reload).toEqual(['C1'])
   })
 
-  it('sets the peer\'s read position only when present', () => {
-    const before = loaded([1])
-    const withRead = synced(before, { conversations: [ok({ peer_last_read_message_id: messageId(1) })] }).state
+
+  it('sync removes the outbox entry of a saved message', () => {
+    const entry: OutboxEntry = {
+      correlationId: 'corr-1',
+      conversationId: 'C1',
+      content: 'test',
+      tempId: 'local:corr-1',
+      messageId: null,
+      startedAt: Date.parse('2026-12-30T12:00:00Z'),
+    }
+    const sent = sendAccepted(sendStarted(loaded([1]), entry), 'corr-1', {
+      messageId: messageId(7),
+      createdAt: '2026-12-30T12:00:01Z',
+    })
+
+    const { state } = synced(sent, { conversations: [ok({ new_messages: [messageDto(7, { sender_id: 'me' })] })] })
+
+    expect(state.outbox['corr-1']).toBeUndefined()
+  })
+
+  it('sync without peer_last_read clears the read state', () => {
+    const withRead = synced(loaded([1]), { conversations: [ok({ peer_last_read_message_id: messageId(1) })] }).state
     const without = synced(withRead, { conversations: [ok()] }).state
 
     expect(withRead.channels.C1.peerLastReadMessageId).toBe(messageId(1))
-    expect(without.channels.C1.peerLastReadMessageId).toBe(messageId(1))
+    expect(without.channels.C1.peerLastReadMessageId).toBeNull()
   })
 })
 

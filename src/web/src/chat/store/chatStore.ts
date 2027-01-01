@@ -35,7 +35,7 @@ import {
 } from './reducers/session.ts'
 import {
   historyLoaded,
-  LOCAL_ID_PREFIX,
+  localId,
   messageProcessed,
   messageReceived,
   messageUpdated,
@@ -118,9 +118,11 @@ async function refusedAs429<T>(call: () => Promise<T>): Promise<T | typeof TOO_M
   }
 }
 
-const listsInFlight = new Set<ChatListName>()
+// Keyed by user as well: a request still in flight at sign-out must not hold back the next user's.
+const listsInFlight = new Set<string>()
 const historyInFlight = new Set<string>()
 const readInFlight = new Map<string, string>()
+const inFlightKey = (me: string | null, key: string) => `${me}:${key}`
 
 // Every action is a pure reducer from ./reducers applied to the current data. Async actions drop their result
 // when the session changed while they waited.
@@ -181,9 +183,10 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     async loadList(list, more) {
       const { me, lists } = get()
       const cursor = more ? lists[list].nextCursor : null
-      if ((more && !cursor) || listsInFlight.has(list)) return
+      const key = inFlightKey(me, list)
+      if ((more && !cursor) || listsInFlight.has(key)) return
 
-      listsInFlight.add(list)
+      listsInFlight.add(key)
       try {
         const page = await api.listChannels(list === 'archived', cursor)
         if (sameSession(me)) set((store) => channelsLoaded(store, list, page, !more))
@@ -191,7 +194,7 @@ export const useChatStore = create<ChatStore>()((set, get) => {
         if (sameSession(me)) set((store) => listLoadFailed(store, list))
         throw error
       } finally {
-        listsInFlight.delete(list)
+        listsInFlight.delete(key)
       }
     },
 
@@ -206,26 +209,28 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     async loadHistory(conversationId, older) {
       const me = get().me
       const before = older ? (get().messages[conversationId]?.nextBefore ?? null) : null
-      if ((older && !before) || historyInFlight.has(conversationId)) return
+      const key = inFlightKey(me, conversationId)
+      if ((older && !before) || historyInFlight.has(key)) return
 
-      historyInFlight.add(conversationId)
+      historyInFlight.add(key)
       try {
         const page = await api.getMessages(conversationId, before)
         if (sameSession(me)) set((store) => historyLoaded(store, conversationId, page, !older))
       } finally {
-        historyInFlight.delete(conversationId)
+        historyInFlight.delete(key)
       }
     },
 
     async send(conversationId, content) {
       const correlationId = crypto.randomUUID()
+      const startedAt = Date.now()
       const entry: OutboxEntry = {
         correlationId,
         conversationId,
         content,
-        tempId: `${LOCAL_ID_PREFIX}${correlationId}`,
+        tempId: localId(startedAt, correlationId),
         messageId: null,
-        startedAt: Date.now(),
+        startedAt,
       }
       set((store) => sendStarted(store, entry))
       await invokeSend(entry)
@@ -242,14 +247,15 @@ export const useChatStore = create<ChatStore>()((set, get) => {
       const me = get().me
       const target = selectReadTarget(get(), conversationId)
       const channel = get().channels[conversationId]
-      if (!target || !channel || readInFlight.get(conversationId) === target) return
+      const key = inFlightKey(me, conversationId)
+      if (!target || !channel || readInFlight.get(key) === target) return
 
-      readInFlight.set(conversationId, target)
+      readInFlight.set(key, target)
       try {
         const updated = await api.markRead(channel.peer.userId, target)
         if (sameSession(me)) set((store) => channelStateChanged(store, updated))
       } finally {
-        if (readInFlight.get(conversationId) === target) readInFlight.delete(conversationId)
+        if (readInFlight.get(key) === target) readInFlight.delete(key)
       }
     },
 
