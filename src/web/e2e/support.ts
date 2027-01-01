@@ -79,10 +79,20 @@ function searchBox(page: Page): Locator {
   return page.getByLabel('Search chats or start one by email')
 }
 
+// Finding a user by email spends the daily lookup jar (50, refilling 1 every ~29 min), so each chat is looked up once
+// per run and then opened by its address.
+const chatIds = new Map<string, string>()
+
 export async function openChatWith(page: Page, email: string): Promise<void> {
-  await searchBox(page).fill(email)
-  await page.getByRole('button', { name: `Start chat with ${email}` }).click()
+  const known = chatIds.get(email)
+  if (known) {
+    await page.goto(`/c/${known}`)
+  } else {
+    await searchBox(page).fill(email)
+    await page.getByRole('button', { name: `Start chat with ${email}` }).click()
+  }
   await expect(page).toHaveURL(/\/c\/[^/]+$/)
+  chatIds.set(email, new URL(page.url()).pathname.split('/').pop()!)
 }
 
 export function callPanel(page: Page): Locator {
@@ -93,8 +103,17 @@ export function incomingCall(page: Page): Locator {
   return page.getByRole('dialog', { name: 'Incoming voice call' })
 }
 
-export function lastCallEntry(page: Page): Locator {
-  return page.locator('.chat-call-entry .chat-bubble-text').last()
+// Earlier runs leave entries with the same text, so only an entry created after `since` (the host's clock, shared with
+// the stack) counts.
+export async function newCallEntry(page: Page, since: number): Promise<Locator> {
+  const row = page.locator('li:has(.chat-call-entry)').last()
+  await expect
+    .poll(async () => {
+      const createdAt = await row.locator('time').getAttribute('datetime', { timeout: 1_000 }).catch(() => null)
+      return createdAt ? Date.parse(createdAt) : 0
+    })
+    .toBeGreaterThanOrEqual(since - 2_000)
+  return row.locator('.chat-bubble-text')
 }
 
 export async function startCall(page: Page): Promise<void> {
@@ -109,8 +128,10 @@ export async function expectConnected(page: Page): Promise<void> {
   await expect(callPanel(page).getByRole('timer')).toHaveText(/^\d+:\d\d$/)
 }
 
+// -1 while no timer shows, for example while the call is reconnecting.
 export async function timerSeconds(page: Page): Promise<number> {
-  const text = (await callPanel(page).getByRole('timer').textContent()) ?? ''
+  const text = await callPanel(page).getByRole('timer').textContent({ timeout: 1_000 }).catch(() => null)
+  if (!text) return -1
   return text.split(':').reduce((total, part) => total * 60 + Number(part), 0)
 }
 
@@ -150,6 +171,10 @@ export async function selectedCandidateType(page: Page): Promise<string | null> 
     const local = pair?.localCandidateId ? byId.get(pair.localCandidateId) : undefined
     return local?.candidateType ?? null
   })
+}
+
+export function hubSocketCount(context: BrowserContext): number {
+  return hubSockets.get(context)?.length ?? 0
 }
 
 export async function openTab(context: BrowserContext, path: string): Promise<Page> {
