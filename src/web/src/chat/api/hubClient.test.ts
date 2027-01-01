@@ -17,6 +17,11 @@ describe('hubErrorCode', () => {
     expect(hubErrorText('rate_limited')).toBe("You're doing that too fast. Wait a moment.")
   })
 
+  it('reads busy from a HubException', () => {
+    const error = new Error("An unexpected error occurred invoking 'StartCall' on the server. HubException: busy")
+    expect(hubErrorCode(error)).toBe('busy')
+  })
+
   it('returns unknown for a code it does not know', () => {
     expect(hubErrorCode(new Error('HubException: something_else'))).toBe('unknown')
   })

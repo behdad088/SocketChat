@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatHub } from '../api/hubClient.ts'
 import type { Message } from '../model.ts'
 import { setChatHub } from '../store/chatStore.ts'
-import { messageId, seedChat } from '../../test/chatFixtures.ts'
+import { callHubMethods, messageId, seedChat } from '../../test/chatFixtures.ts'
 import MessageActions from './MessageActions.tsx'
 
 vi.mock('./EmojiPanel.tsx', () => ({
@@ -36,6 +36,7 @@ function message(overrides: Partial<Message> = {}): Message {
 
 function fakeHub(): ChatHub {
   return {
+    ...callHubMethods(),
     start: vi.fn(),
     stop: vi.fn(),
     sendMessage: vi.fn(),

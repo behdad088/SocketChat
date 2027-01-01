@@ -3,7 +3,7 @@ import { ChatApiError, chatApi } from '../api/chatApi.ts'
 import type { ChatHub } from '../api/hubClient.ts'
 import { setChatApi, setChatHub, useChatStore } from './chatStore.ts'
 import { historyLoaded } from './reducers/messages.ts'
-import { channelDto, messageDto, messageId } from '../../test/chatFixtures.ts'
+import { callHubMethods, channelDto, messageDto, messageId } from '../../test/chatFixtures.ts'
 
 function loadedWith(numbers: number[], nextBefore: string | null) {
   useChatStore.getState().startSession('me')
@@ -18,6 +18,7 @@ function page(numbers: number[], nextBefore: string | null) {
 
 function hubWithTyping(typing: ChatHub['typing']): ChatHub {
   return {
+    ...callHubMethods(),
     start: vi.fn(),
     stop: vi.fn(),
     sendMessage: vi.fn(),
