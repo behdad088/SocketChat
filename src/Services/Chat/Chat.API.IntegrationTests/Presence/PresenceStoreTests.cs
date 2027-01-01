@@ -75,6 +75,31 @@ public class PresenceStoreTests(ChatApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Disconnect_WhenTheUserScriptFails_LeavesTheConnectionForTheExpirySweep()
+    {
+        var user = NewUser();
+        var connection = NewConnection();
+        await _store.ConnectAsync(user, connection);
+        var database = _redis.GetDatabase();
+        await database.KeyDeleteAsync(PresenceStore.UserKey(user));
+        // A string where the script expects a sorted set makes it fail with WRONGTYPE.
+        await database.StringSetAsync(PresenceStore.UserKey(user), "x");
+
+        var member = $"{user}/{connection}";
+        try
+        {
+            await Should.ThrowAsync<PresenceUnavailableException>(() => _store.DisconnectAsync(user, connection));
+
+            (await database.SortedSetScoreAsync(PresenceStore.ConnectionsKey, member)).ShouldNotBeNull();
+        }
+        finally
+        {
+            await database.KeyDeleteAsync(PresenceStore.UserKey(user));
+            await database.SortedSetRemoveAsync(PresenceStore.ConnectionsKey, member);
+        }
+    }
+
+    [Fact]
     public async Task ExpireConnections_DropsConnectionsWhoseHeartbeatStopped()
     {
         var user = NewUser();

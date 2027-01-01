@@ -22,23 +22,35 @@ public class PartitionedOrderTests(OrderingLabFixture lab)
         await publisher.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false, SingleActiveConsumer);
         var aHandled = new ConcurrentQueue<int>();
         var bHandled = new ConcurrentQueue<int>();
-        var aDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var aHolding = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var bDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var a = await Lab.ConsumeAsync(connection, queue, prefetch: 1, Recorder(aHandled, aDone));
-        await using var b = await Lab.ConsumeAsync(connection, queue, prefetch: 1, Recorder(bHandled, bDone));
+        // A acks 1 to 3 and leaves 4 unacked; prefetch 1 then keeps 5 and 6 in the queue.
+        var a = await Lab.ConsumeAsync(connection, queue, prefetch: 1, async (message, delivery, channel) =>
+        {
+            if (message.Sequence == 4)
+            {
+                aHolding.TrySetResult();
+                return;
+            }
 
-        for (var sequence = 1; sequence <= 3; sequence++)
+            aHandled.Enqueue(message.Sequence);
+            await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false);
+        });
+        await using var b = await Lab.ConsumeAsync(connection, queue, prefetch: 1, async (message, delivery, channel) =>
+        {
+            bHandled.Enqueue(message.Sequence);
+            await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false);
+            if (bHandled.Count == 3)
+                bDone.TrySetResult();
+        });
+
+        for (var sequence = 1; sequence <= 6; sequence++)
             await Lab.PublishAsync(publisher, string.Empty, queue, "conversation", sequence);
-        await aDone.Task.WaitAsync(Timeout);
-
-        aHandled.ToArray().ShouldBe([1, 2, 3]);
-        bHandled.ShouldBeEmpty();
-
+        await aHolding.Task.WaitAsync(Timeout);
         await a.DisposeAsync();
-        for (var sequence = 4; sequence <= 6; sequence++)
-            await Lab.PublishAsync(publisher, string.Empty, queue, "conversation", sequence);
         await bDone.Task.WaitAsync(Timeout);
 
+        aHandled.ToArray().ShouldBe([1, 2, 3]);
         bHandled.ToArray().ShouldBe([4, 5, 6]);
     }
 
@@ -94,13 +106,4 @@ public class PartitionedOrderTests(OrderingLabFixture lab)
         foreach (var consumer in consumers)
             await consumer.DisposeAsync();
     }
-
-    private static Lab.Handler Recorder(ConcurrentQueue<int> handled, TaskCompletionSource done) =>
-        async (message, delivery, channel) =>
-        {
-            handled.Enqueue(message.Sequence);
-            await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false);
-            if (handled.Count == 3)
-                done.TrySetResult();
-        };
 }

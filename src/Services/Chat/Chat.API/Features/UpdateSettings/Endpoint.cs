@@ -27,6 +27,15 @@ public class Endpoint(
     public override async Task HandleAsync(Request req, CancellationToken ct)
     {
         var caller = User.UserId();
+        await using (var session = store.QuerySession())
+        {
+            if (await session.LoadAsync<ProfileDocument>(caller, ct) is { IsDeleted: true })
+            {
+                await Send.ForbiddenAsync(ct);
+                return;
+            }
+        }
+
         var readReceipts = req.ReadReceipts!.Value;
         var attempt = await WriteConflictRetry.RunAsync(
             store, session => setReadReceipts(session, new SetReadReceiptsParameters(caller, readReceipts), ct), ct);

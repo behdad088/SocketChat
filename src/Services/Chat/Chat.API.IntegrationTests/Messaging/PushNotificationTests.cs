@@ -139,9 +139,8 @@ public class PushNotificationTests(ChatApiFixture fixture)
     [Fact]
     public async Task MessageProcessed_DoesNotWaitForPushes()
     {
-        // More messages than the MessageProcessed endpoint takes at once: its prefetch is 2 × CPU count unless
-        // set, and at most 32.
-        var count = Math.Max(2 * Environment.ProcessorCount, 32) + 8;
+        // More messages than the MessageProcessed endpoint takes at once (its prefetch).
+        var count = ConsumerRetryExtensions.PrefetchCount + 8;
         var chat = await ChatAsync();
         var endpoint = await fixture.Seed.PushSubscriptionAsync(chat.Recipient);
         fixture.Push.Block(endpoint);

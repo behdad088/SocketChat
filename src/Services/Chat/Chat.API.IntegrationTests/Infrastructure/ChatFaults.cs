@@ -7,6 +7,7 @@ namespace Chat.API.IntegrationTests.Infrastructure;
 public sealed class ChatFaults
 {
     private int _databaseDown;
+    private readonly ConcurrentQueue<string> _refusedCommands = new();
     private readonly ConcurrentDictionary<string, byte> _pendingCache = new();
     private readonly ConcurrentDictionary<string, byte> _publish = new();
     private readonly ConcurrentDictionary<string, byte> _afterAdd = new();
@@ -29,6 +30,13 @@ public sealed class ChatFaults
     }
 
     public bool DatabaseFails => Volatile.Read(ref _databaseDown) > 0;
+
+    // The SQL of every command the database fault refused, from every host.
+    public IReadOnlyCollection<string> RefusedCommands => _refusedCommands.ToArray();
+
+    public void RecordRefusedCommand(string sql) => _refusedCommands.Enqueue(sql);
+
+    public void ClearRefusedCommands() => _refusedCommands.Clear();
 
     public void FailPendingCache(string conversationId) => _pendingCache[conversationId] = 0;
 

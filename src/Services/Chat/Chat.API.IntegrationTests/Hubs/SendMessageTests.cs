@@ -232,6 +232,36 @@ public class SendMessageTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task Send_WhenTheDatabaseIsDown_ChecksItOncePerSend()
+    {
+        await using var chat = await ChatAsync();
+        var target = await SendAsync(chat.SenderConnection, Request(chat.ConversationId));
+
+        using (fixture.Faults.FailDatabase())
+        {
+            fixture.Faults.ClearRefusedCommands();
+            await SendAsync(chat.SenderConnection, Request(chat.ConversationId) with { RepliedTo = target.MessageId });
+        }
+
+        var refused = fixture.Faults.RefusedCommands;
+        refused.ShouldContain(sql => sql.Contains("mt_doc_profiledocument"));
+        refused.ShouldNotContain(sql => sql.Contains("mt_doc_messagedocument"));
+    }
+
+    [Fact]
+    public async Task Send_AfterTheDatabaseRecovers_ChecksItAgain()
+    {
+        await using var chat = await ChatAsync();
+        await SendAsync(chat.SenderConnection, Request(chat.ConversationId));
+        using (fixture.Faults.FailDatabase())
+            await SendAsync(chat.SenderConnection, Request(chat.ConversationId));
+
+        await fixture.Seed.DeleteProfileAsync(chat.Recipient);
+
+        await SendAsync(chat.SenderConnection, Request(chat.ConversationId)).ShouldFailWithAsync(HubErrors.NotAllowed);
+    }
+
+    [Fact]
     public async Task Send_WhenTheDatabaseIsDown_ReplyingToASavedMessage_FailsUnavailable()
     {
         await using var chat = await ChatAsync();

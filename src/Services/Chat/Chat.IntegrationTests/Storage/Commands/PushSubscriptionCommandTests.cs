@@ -2,6 +2,7 @@ using Chat.IntegrationTests.Infrastructure;
 using Chat.Storage.Commands;
 using Chat.Storage.Documents;
 using Chat.Storage.Queries;
+using Marten;
 
 namespace Chat.IntegrationTests.Storage.Commands;
 
@@ -52,6 +53,83 @@ public class PushSubscriptionCommandTests(PostgresFixture fixture)
 
         (await ListAsync(userId)).Select(subscription => subscription.Endpoint)
             .ShouldBe(endpoints.Skip(1), ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Save_TwoInterleaved_ThenTrim_KeepsTheNewestTen()
+    {
+        var userId = Guid.NewGuid().ToString();
+        var seeded = Enumerable.Range(0, 10).Select(_ => NewEndpoint()).ToList();
+        for (var index = 0; index < seeded.Count; index++)
+            await SaveAsync(userId, seeded[index], At.AddMinutes(index));
+        var (first, second) = (NewEndpoint(), NewEndpoint());
+
+        await using (var firstSession = fixture.Store.LightweightSession())
+        await using (var secondSession = fixture.Store.LightweightSession())
+        {
+            await StoreAsync(firstSession, userId, first, At.AddMinutes(11));
+            await StoreAsync(secondSession, userId, second, At.AddMinutes(12));
+            await firstSession.SaveChangesAsync();
+            await secondSession.SaveChangesAsync();
+        }
+
+        await TrimAsync(userId);
+        await TrimAsync(userId);
+
+        (await ListAsync(userId)).Select(subscription => subscription.Endpoint)
+            .ShouldBe(seeded.Skip(2).Append(first).Append(second), ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Trim_TwoUsersInterleaved_KeepsEachUsersNewestTen()
+    {
+        var users = new[] { Guid.NewGuid().ToString(), Guid.NewGuid().ToString() };
+        var endpoints = users.ToDictionary(user => user, _ => Enumerable.Range(0, 11).Select(_ => NewEndpoint()).ToList());
+        for (var index = 0; index < 11; index++)
+            foreach (var user in users)
+            {
+                await using var session = fixture.Store.LightweightSession();
+                await StoreAsync(session, user, endpoints[user][index], At.AddMinutes(index));
+                await session.SaveChangesAsync();
+            }
+
+        foreach (var user in users)
+            await TrimAsync(user);
+
+        foreach (var user in users)
+            (await ListAsync(user)).Select(subscription => subscription.Endpoint)
+                .ShouldBe(endpoints[user].Skip(1), ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Trim_WhenTheOldestIsSavedAgainBeforeItCommits_KeepsIt()
+    {
+        var userId = Guid.NewGuid().ToString();
+        // Sub-microsecond ticks must still match what the trim read.
+        var endpoints = Enumerable.Range(0, 11).Select(_ => NewEndpoint()).ToList();
+        for (var index = 0; index < endpoints.Count; index++)
+        {
+            await using var session = fixture.Store.LightweightSession();
+            await StoreAsync(session, userId, endpoints[index], At.AddMinutes(index).AddTicks(7));
+            await session.SaveChangesAsync();
+        }
+
+        await using (var trim = fixture.Store.LightweightSession())
+        {
+            await new TrimPushSubscriptionsCommand().Execute(trim, userId, CancellationToken.None);
+            await using (var again = fixture.Store.LightweightSession())
+            {
+                await StoreAsync(again, userId, endpoints[0], At.AddMinutes(20));
+                await again.SaveChangesAsync();
+            }
+
+            await trim.SaveChangesAsync();
+        }
+
+        await TrimAsync(userId);
+
+        (await ListAsync(userId)).Select(subscription => subscription.Endpoint)
+            .ShouldBe(endpoints.Skip(2).Prepend(endpoints[0]), ignoreOrder: true);
     }
 
     [Fact]
@@ -128,9 +206,23 @@ public class PushSubscriptionCommandTests(PostgresFixture fixture)
 
     private async Task SaveAsync(string userId, string endpoint, DateTimeOffset at)
     {
-        await using var session = fixture.Store.LightweightSession();
-        await new SavePushSubscriptionCommand().Execute(
+        await using (var session = fixture.Store.LightweightSession())
+        {
+            await StoreAsync(session, userId, endpoint, at);
+            await session.SaveChangesAsync();
+        }
+
+        await TrimAsync(userId);
+    }
+
+    private static Task StoreAsync(IDocumentSession session, string userId, string endpoint, DateTimeOffset at) =>
+        new SavePushSubscriptionCommand().Execute(
             session, new SavePushSubscriptionParameters(userId, endpoint, "p256dh", "auth", at), CancellationToken.None);
+
+    private async Task TrimAsync(string userId)
+    {
+        await using var session = fixture.Store.LightweightSession();
+        await new TrimPushSubscriptionsCommand().Execute(session, userId, CancellationToken.None);
         await session.SaveChangesAsync();
     }
 

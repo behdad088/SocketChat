@@ -33,6 +33,14 @@ public sealed partial class ChatHub
             return;
 
         var peer = participants.Single(participant => participant != callerId);
-        await Clients.User(peer).TypingChanged(new TypingNotification(request.ConversationId, callerId, request.IsTyping));
+        try
+        {
+            await Clients.User(peer)
+                .TypingChanged(new TypingNotification(request.ConversationId, callerId, request.IsTyping));
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Could not push TypingChanged to user {UserId}", peer);
+        }
     }
 }
