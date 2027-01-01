@@ -536,6 +536,17 @@ describe('calls in the session', () => {
     expect(hub.endCallOnExit).toHaveBeenCalledWith({ callId: 'CALL1' })
   })
 
+  it("loads an unknown caller's chat", async () => {
+    const api = fakeApi()
+    const hubs = fakeHub()
+    session = startChatSession({ api, createHub: hubs.createHub, me: 'me' })
+    await vi.waitFor(() => expect(hubs.hub().start).toHaveBeenCalled())
+
+    hubs.hub().emit('incomingCall', { callId: 'CALL1', conversationId: 'C9', callerId: 'peer-C9' })
+
+    await vi.waitFor(() => expect(api.getConversation).toHaveBeenCalledWith('C9'))
+  })
+
   it('releases the call on stop', async () => {
     const hub = await start()
     useChatStore.setState({ call: boundCall })

@@ -10,6 +10,7 @@ import {
   CLIENT_RING_TIMEOUT_MS,
   createCallController,
   ENDED_SHOWN_MS,
+  PROBLEM_SHOWN_MS,
   type CallController,
 } from './callController.ts'
 import type { CallEngine, CallEngineOptions } from './callEngine.ts'
@@ -71,7 +72,9 @@ function setUp() {
     return engine
   })
   const tones = { play: vi.fn(), stop: vi.fn() }
+  const notifier = { incoming: vi.fn(), close: vi.fn() }
   const controller = createCallController({
+    notifier,
     hub: hub as unknown as ChatHub,
     api,
     getMicrophone,
@@ -79,7 +82,7 @@ function setUp() {
     tones,
     now: () => 1000,
   })
-  return { controller, hub, api, getMicrophone, engines, tones, track, order }
+  return { controller, hub, api, getMicrophone, engines, tones, notifier, track, order }
 }
 
 const call = () => useChatStore.getState().call
@@ -137,6 +140,18 @@ describe('createCallController', () => {
     expect(call()).toMatchObject({ phase: 'ended', problem: 'mic_denied' })
     expect(setup.api.getIceServers).not.toHaveBeenCalled()
     expect(setup.hub.startCall).not.toHaveBeenCalled()
+  })
+
+  it('keeps a problem on screen long enough to read', async () => {
+    const setup = make()
+    setup.getMicrophone.mockRejectedValueOnce(new MicrophoneError('mic_denied'))
+    await started(setup)
+
+    await vi.advanceTimersByTimeAsync(ENDED_SHOWN_MS)
+    expect(call()).toMatchObject({ phase: 'ended', problem: 'mic_denied' })
+
+    await vi.advanceTimersByTimeAsync(PROBLEM_SHOWN_MS - ENDED_SHOWN_MS)
+    expect(call()).toBeNull()
   })
 
   it('ends unavailable without ICE servers', async () => {
@@ -397,6 +412,39 @@ describe('createCallController', () => {
     expect(setup.hub.endCall).toHaveBeenCalledWith({ callId: 'CALL1' })
     await vi.advanceTimersByTimeAsync(ENDED_SHOWN_MS)
     expect(call()).toBeNull()
+  })
+
+  it('notifies an incoming call while the tab is hidden', () => {
+    const setup = make()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    setup.controller.incomingCall({ callId: 'CALL1', conversationId: 'C1', callerId: 'peer-C1' })
+    expect(setup.notifier.incoming).not.toHaveBeenCalled()
+    setup.controller.decline()
+
+    visibility.mockReturnValue('hidden')
+    setup.controller.incomingCall({ callId: 'CALL2', conversationId: 'C1', callerId: 'peer-C1' })
+
+    expect(setup.notifier.incoming).toHaveBeenCalledWith('C1', 'Test User')
+    visibility.mockRestore()
+  })
+
+  it('closes the call notification when the call is answered elsewhere, ends, or clears', async () => {
+    const setup = make()
+    const ring = (callId: string) =>
+      setup.controller.incomingCall({ callId, conversationId: 'C1', callerId: 'peer-C1' })
+
+    ring('CALL1')
+    setup.controller.callUpdated({ callId: 'CALL1', state: 'connecting' })
+    expect(setup.notifier.close).toHaveBeenCalledTimes(1)
+
+    ring('CALL2')
+    setup.controller.callEnded({ callId: 'CALL2', outcome: 'missed', durationSeconds: null })
+    expect(setup.notifier.close).toHaveBeenCalledTimes(2)
+
+    ring('CALL3')
+    await vi.advanceTimersByTimeAsync(CLIENT_RING_TIMEOUT_MS)
+    expect(setup.notifier.close).toHaveBeenCalledTimes(3)
+    expect(setup.notifier.close).toHaveBeenLastCalledWith('C1')
   })
 
   it('releases everything on dispose', async () => {

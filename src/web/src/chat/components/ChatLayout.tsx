@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
-import { Outlet, useMatch } from 'react-router-dom'
+import { useMatch } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext.tsx'
 import { chatApi } from '../api/chatApi.ts'
 import { createChatHub } from '../api/hubClient.ts'
 import { startChatSession } from '../session/chatSession.ts'
 import { useChatStore } from '../store/chatStore.ts'
 import ChatList from './ChatList.tsx'
+import ChatMain from './ChatMain.tsx'
 import SettingsMenu from './SettingsMenu.tsx'
 import ConnectionBanner from './ConnectionBanner.tsx'
+import IncomingCallView from './IncomingCallView.tsx'
 import NewChatSearch from './NewChatSearch.tsx'
 import '../chat.css'
 
@@ -40,9 +42,8 @@ function ChatLayout() {
         <NewChatSearch filter={filter} onFilterChange={setFilter} />
         <ChatList filter={filter} />
       </aside>
-      <main className="chat-main">
-        <Outlet />
-      </main>
+      <ChatMain />
+      <IncomingCallView />
     </div>
   )
 }

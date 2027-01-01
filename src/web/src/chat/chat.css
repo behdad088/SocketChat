@@ -863,3 +863,117 @@ button.chat-reply-quote {
   font-size: 0.75rem;
   color: var(--chat-muted);
 }
+
+.chat-call-button {
+  margin-left: auto;
+}
+
+.chat-call-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.chat-call-panel {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0.75rem 0;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--chat-border);
+  border-radius: 0.9rem;
+  background: var(--chat-surface);
+  box-shadow: 0 6px 18px light-dark(rgb(124 77 234 / 0.15), rgb(0 0 0 / 0.35));
+}
+
+.chat-call-panel-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-call-panel-title a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.chat-call-panel-title p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--chat-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-call-panel-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.chat-call-action {
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--chat-border);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.chat-call-action[aria-pressed='true'] {
+  background: light-dark(#f1eafe, #3a3153);
+}
+
+.chat-call-action--end {
+  border-color: transparent;
+  background: light-dark(#b42318, #d64545);
+  color: #fff;
+}
+
+.chat-incoming-call {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: light-dark(rgb(43 37 70 / 0.45), rgb(0 0 0 / 0.6));
+}
+
+.chat-incoming-call-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: min(22rem, 100%);
+  padding: 2rem 1.5rem 1.5rem;
+  border-radius: 1.25rem;
+  background: var(--chat-surface);
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.35);
+  text-align: center;
+}
+
+.chat-incoming-call-card h2 {
+  margin: 0.5rem 0 0;
+  font-size: 1.25rem;
+}
+
+.chat-incoming-call-card p {
+  margin: 0;
+  color: var(--chat-muted);
+}
+
+.chat-incoming-call-actions {
+  display: flex;
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.chat-call-action--accept {
+  border-color: transparent;
+  background: light-dark(#1f8f4e, #2fae66);
+  color: #fff;
+}
+
+.chat-call-action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

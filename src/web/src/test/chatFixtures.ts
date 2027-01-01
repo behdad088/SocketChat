@@ -1,7 +1,8 @@
 import { vi } from 'vitest'
 import type { ChatHub } from '../chat/api/hubClient.ts'
+import type { CallController } from '../chat/call/callController.ts'
 import type { ChannelItemDto, ChatMessageNotification, MessageDto } from '../chat/api/types.ts'
-import { emptyChatData, type ChatData } from '../chat/model.ts'
+import { emptyChatData, type ActiveCall, type ChatData } from '../chat/model.ts'
 import { useChatStore } from '../chat/store/chatStore.ts'
 
 export function channelDto(overrides: Partial<ChannelItemDto> & { conversation_id: string }): ChannelItemDto {
@@ -96,5 +97,42 @@ export function callHubMethods(): Pick<
     callSignal: vi.fn().mockResolvedValue(undefined),
     callConnected: vi.fn().mockResolvedValue(undefined),
     rejoinCall: vi.fn().mockResolvedValue(undefined),
+  }
+}
+
+export function activeCall(overrides: Partial<ActiveCall> = {}): ActiveCall {
+  return {
+    callId: 'CALL1',
+    conversationId: 'C1',
+    peerId: 'peer-C1',
+    direction: 'outgoing',
+    phase: 'connected',
+    bound: true,
+    calleeReachable: true,
+    reconnecting: false,
+    muted: false,
+    connectedAt: 0,
+    outcome: null,
+    durationSeconds: null,
+    problem: null,
+    ...overrides,
+  }
+}
+
+export function fakeCallController(): CallController {
+  return {
+    startCall: vi.fn().mockResolvedValue(undefined),
+    accept: vi.fn().mockResolvedValue(undefined),
+    decline: vi.fn().mockResolvedValue(undefined),
+    end: vi.fn(),
+    setMuted: vi.fn(),
+    incomingCall: vi.fn(),
+    callAccepted: vi.fn(),
+    callSignal: vi.fn(),
+    callUpdated: vi.fn(),
+    callEnded: vi.fn(),
+    reconnected: vi.fn(),
+    exit: vi.fn(),
+    dispose: vi.fn(),
   }
 }
