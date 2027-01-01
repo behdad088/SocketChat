@@ -22,6 +22,7 @@ function message(overrides: Partial<Message> = {}): Message {
     conversationId: 'C1',
     senderId: 'me',
     content: 'Hello',
+    repliedTo: null,
     createdAt: new Date(now - 60_000).toISOString(),
     revisionId: null,
     isEdited: false,
@@ -45,8 +46,21 @@ function fakeHub(): ChatHub {
   }
 }
 
-function renderActions(target: Message, onOpenChange: (open: boolean) => void = () => {}) {
-  render(<MessageActions message={target} open onOpenChange={onOpenChange} onEdit={vi.fn()} onError={vi.fn()} />)
+function renderActions(
+  target: Message,
+  onOpenChange: (open: boolean) => void = () => {},
+  onReply: () => void = () => {},
+) {
+  render(
+    <MessageActions
+      message={target}
+      open
+      onOpenChange={onOpenChange}
+      onEdit={vi.fn()}
+      onReply={onReply}
+      onError={vi.fn()}
+    />,
+  )
 }
 
 describe('MessageActions', () => {
@@ -62,6 +76,17 @@ describe('MessageActions', () => {
     cleanup()
     setChatHub(null)
     vi.restoreAllMocks()
+  })
+
+  it('offers Reply and reports it', () => {
+    const onOpenChange = vi.fn()
+    const onReply = vi.fn()
+    renderActions(message({ senderId: 'peer-C1' }), onOpenChange, onReply)
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reply' }))
+
+    expect(onReply).toHaveBeenCalled()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
   it('offers edit, delete and reactions on your own recent message', () => {

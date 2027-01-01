@@ -134,6 +134,7 @@ describe('synced', () => {
       tempId: localId(Date.parse('2026-12-30T12:00:00Z'), 'corr-1'),
       messageId: null,
       startedAt: Date.parse('2026-12-30T12:00:00Z'),
+      repliedTo: null,
     }
     const sent = sendAccepted(sendStarted(loaded([1]), entry), 'corr-1', {
       messageId: messageId(7),
@@ -163,9 +164,16 @@ describe('unconfirmed sends', () => {
     tempId: localId(startedAt, 'corr-1'),
     messageId: null,
     startedAt,
+    repliedTo: null,
   }
   const state = sendStarted(loaded([1]), entry)
   const minutes = (value: number) => startedAt + value * 60_000
+
+  it('resends a reply with its target', () => {
+    const reply = sendStarted(loaded([1]), { ...entry, repliedTo: messageId(1) })
+
+    expect(unconfirmedSends(reply, minutes(1))[0].repliedTo).toBe(messageId(1))
+  })
 
   it('resends a send younger than 10 minutes', () => {
     expect(unconfirmedSends(state, minutes(9) + 59_000)).toEqual([entry])

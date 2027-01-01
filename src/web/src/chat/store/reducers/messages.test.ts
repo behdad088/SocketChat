@@ -10,6 +10,7 @@ import {
   messageReceived,
   messageUpdated,
   readReceipt,
+  toMessage,
 } from './messages.ts'
 
 const withChannel = (overrides: Parameters<typeof channelDto>[0] = { conversation_id: 'C1' }): ChatData =>
@@ -238,5 +239,22 @@ describe('canEditOrDelete', () => {
     expect(canEditOrDelete(own, 'someone-else', createdAt)).toBe(false)
     expect(canEditOrDelete({ ...own, status: 'pending' }, 'me', createdAt)).toBe(false)
     expect(canEditOrDelete({ ...own, isDeleted: true }, 'me', createdAt)).toBe(false)
+  })
+})
+
+describe('toMessage', () => {
+  it('keeps replied_to from a DTO, a notification and a pending message', () => {
+    const pending = {
+      id: messageId(3),
+      conversation_id: 'C1',
+      sender_id: 'me',
+      content: 'Test',
+      replied_to: messageId(1),
+      created_at: '2026-12-30T10:00:03Z',
+    }
+
+    expect(toMessage(messageDto(2, { replied_to: messageId(1) }), 'saved').repliedTo).toBe(messageId(1))
+    expect(toMessage(received(2, { repliedTo: messageId(1) }), 'saved').repliedTo).toBe(messageId(1))
+    expect(toMessage(pending, 'pending').repliedTo).toBe(messageId(1))
   })
 })

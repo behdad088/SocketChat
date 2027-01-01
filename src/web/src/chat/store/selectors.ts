@@ -35,6 +35,20 @@ export function selectMessages(state: ChatData, conversationId: string): Message
     .filter((message) => message.senderId === state.me || (message.status !== 'rejected' && message.status !== 'failed'))
 }
 
+export type Quote = { state: 'loaded'; message: Message } | { state: 'loading' } | { state: 'unavailable' }
+
+const LOADING: Quote = { state: 'loading' }
+const UNAVAILABLE: Quote = { state: 'unavailable' }
+
+export function selectQuote(state: ChatData, conversationId: string, messageId: string): Quote {
+  const loaded = state.messages[conversationId]?.byId[messageId]
+  if (loaded) return { state: 'loaded', message: loaded }
+  const cached = state.quoted[messageId]
+  if (cached === undefined) return LOADING
+  if (typeof cached !== 'object' || cached.conversationId !== conversationId) return UNAVAILABLE
+  return { state: 'loaded', message: cached }
+}
+
 export type Tick = 'clock' | 'sent' | 'read' | 'failed' | 'rejected'
 
 export function selectTick(message: Message, channel: Channel | undefined): Tick {

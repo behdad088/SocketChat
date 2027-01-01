@@ -12,10 +12,11 @@ interface MessageActionsProps {
   open: boolean
   onOpenChange(open: boolean): void
   onEdit(): void
+  onReply(): void
   onError(text: string): void
 }
 
-function MessageActions({ message, open, onOpenChange, onEdit, onError }: MessageActionsProps) {
+function MessageActions({ message, open, onOpenChange, onEdit, onReply, onError }: MessageActionsProps) {
   const me = useChatStore((store) => store.me)
   const { react, remove } = useChatStore.getState()
   const [pickerAt, setPickerAt] = useState<Placement | null>(null)
@@ -57,6 +58,16 @@ function MessageActions({ message, open, onOpenChange, onEdit, onError }: Messag
       {open && (
         <div className="chat-menu-panel chat-message-actions-panel" role="menu">
           <ReactionPicker selected={mine} moreOpen={pickerAt !== null} onPick={pick} onMore={toggleMore} />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onOpenChange(false)
+              onReply()
+            }}
+          >
+            Reply
+          </button>
           {editable && (
             <>
               <button

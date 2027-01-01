@@ -40,8 +40,10 @@ import {
   messageReceived,
   messageUpdated,
   readReceipt,
+  toMessage,
 } from './reducers/messages.ts'
 import { retryStarted, sendAccepted, sendFailed, sendStarted } from './reducers/outbox.ts'
+import { quotedLoaded } from './reducers/quotes.ts'
 import { expireOldSends, settingsUpdated, synced } from './reducers/sync.ts'
 import { peerTypingChanged, peerTypingCleared } from './reducers/typing.ts'
 import { selectReadTarget } from './selectors.ts'
@@ -77,7 +79,8 @@ export interface ChatActions {
   expireSends(now: number): void
   updateReadReceipts(enabled: boolean): Promise<void>
   loadHistory(conversationId: string, older: boolean): Promise<void>
-  send(conversationId: string, content: string): Promise<void>
+  loadQuoted(messageId: string): Promise<void>
+  send(conversationId: string, content: string, repliedTo?: string | null): Promise<void>
   retry(correlationId: string): Promise<void>
   markRead(conversationId: string): Promise<void>
   edit(message: Message, content: string): Promise<void>
@@ -128,6 +131,7 @@ let session = 0
 const listsInFlight = new Set<string>()
 const historyInFlight = new Set<string>()
 const readInFlight = new Map<string, string>()
+const quotesInFlight = new Set<string>()
 const inFlightKey = (started: number, key: string) => `${started}:${key}`
 
 // Every action is a pure reducer from ./reducers applied to the current data. Async actions drop their result
@@ -144,7 +148,7 @@ export const useChatStore = create<ChatStore>()((set, get) => {
       const result = await connectedHub().sendMessage({
         conversationId: entry.conversationId,
         content: entry.content,
-        repliedTo: null,
+        repliedTo: entry.repliedTo,
         correlationId: entry.correlationId,
       })
       if (sameSession(started)) set((store) => sendAccepted(store, entry.correlationId, result))
@@ -214,6 +218,24 @@ export const useChatStore = create<ChatStore>()((set, get) => {
       }
     },
 
+    async loadQuoted(messageId) {
+      const started = session
+      const key = inFlightKey(started, messageId)
+      const { quoted, messages } = get()
+      const loaded = Object.values(messages).some((conversation) => conversation.byId[messageId])
+      if (loaded || quoted[messageId] !== undefined || quotesInFlight.has(key)) return
+
+      quotesInFlight.add(key)
+      try {
+        const dto = await api.getMessage(messageId)
+        if (sameSession(started)) set((store) => quotedLoaded(store, messageId, dto ? toMessage(dto, 'saved') : 'missing'))
+      } catch {
+        if (sameSession(started)) set((store) => quotedLoaded(store, messageId, 'failed'))
+      } finally {
+        quotesInFlight.delete(key)
+      }
+    },
+
     async loadConversation(conversationId) {
       const started = session
       const dto = await api.getConversation(conversationId)
@@ -237,7 +259,7 @@ export const useChatStore = create<ChatStore>()((set, get) => {
       }
     },
 
-    async send(conversationId, content) {
+    async send(conversationId, content, repliedTo = null) {
       const correlationId = crypto.randomUUID()
       const startedAt = Date.now()
       const entry: OutboxEntry = {
@@ -247,6 +269,7 @@ export const useChatStore = create<ChatStore>()((set, get) => {
         tempId: localId(startedAt, correlationId),
         messageId: null,
         startedAt,
+        repliedTo,
       }
       set((store) => sendStarted(store, entry))
       await invokeSend(entry)

@@ -567,6 +567,62 @@
   cursor: default;
 }
 
+.chat-composer-area {
+  flex-shrink: 0;
+}
+
+.chat-reply-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem 0;
+  background: var(--chat-surface);
+  border-top: 1px solid var(--chat-border);
+}
+
+.chat-reply-bar + .chat-composer {
+  border-top: none;
+}
+
+.chat-reply-bar .chat-reply-quote {
+  flex: 1;
+  margin: 0;
+}
+
+.chat-reply-quote {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0 0 0.3rem;
+  padding: 0.3rem 0.6rem;
+  border: none;
+  border-left: 3px solid var(--chat-accent);
+  border-radius: 0.4rem;
+  background: light-dark(rgb(124 77 234 / 0.08), rgb(255 255 255 / 0.06));
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.chat-reply-quote {
+  width: 100%;
+  cursor: pointer;
+}
+
+.chat-reply-quote-sender {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--chat-accent);
+}
+
+.chat-reply-quote-text {
+  overflow: hidden;
+  font-size: 0.85rem;
+  color: var(--chat-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 @media (max-width: 720px) {
   .chat-back {
     display: inline-flex;
