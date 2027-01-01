@@ -59,7 +59,15 @@ public sealed class MessageCreatedConsumer(
             session,
             new PersistMessageParameters(
                 @event.MessageId, @event.ConversationId, @event.SenderId, @event.Content, @event.RepliedTo,
-                @event.CreatedAt),
+                @event.CreatedAt,
+                @event.Call is null
+                    ? null
+                    : new CallRecord
+                    {
+                        CallId = @event.Call.CallId,
+                        Outcome = @event.Call.Outcome,
+                        DurationSeconds = @event.Call.DurationSeconds
+                    }),
             ct);
         await session.SaveChangesAsync(ct);
 

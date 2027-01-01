@@ -13,7 +13,13 @@ public record ChannelItem(
     [property: JsonPropertyName("last_message_at")] DateTimeOffset? LastMessageAt,
     [property: JsonPropertyName("latest_message_body")] string? LatestMessageBody,
     [property: JsonPropertyName("unread_count")] int UnreadCount,
-    [property: JsonPropertyName("peer_last_read_message_id")] string? PeerLastReadMessageId);
+    [property: JsonPropertyName("peer_last_read_message_id")] string? PeerLastReadMessageId,
+    [property: JsonPropertyName("latest_call")] LatestCallResponse? LatestCall);
+
+public record LatestCallResponse(
+    [property: JsonPropertyName("caller_id")] string CallerId,
+    [property: JsonPropertyName("outcome")] string Outcome,
+    [property: JsonPropertyName("duration_seconds")] int? DurationSeconds);
 
 public record Peer(
     [property: JsonPropertyName("user_id")] string UserId,
@@ -37,7 +43,11 @@ public static class ChannelItems
         channel.LastMessageAt,
         channel.LatestMessageBody,
         channel.TotalUnreadMessages,
-        peerLastRead);
+        peerLastRead,
+        channel.LatestCall is null
+            ? null
+            : new LatestCallResponse(
+                channel.LatestCall.CallerId, channel.LatestCall.Outcome, channel.LatestCall.DurationSeconds));
 
     private static Peer ToPeer(string userId, ProfileDocument? profile, bool isOnline) => profile is null
         ? new Peer(userId, null, ProfileNames.DeletedUser, null, true, false, null)

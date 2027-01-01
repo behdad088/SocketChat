@@ -208,6 +208,35 @@ public class ListChannelsTests(ChatApiFixture fixture)
         (await GetAsync(caller, string.Empty, [ChatPermissions.Write])).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
+    [Fact]
+    public async Task List_ShowsTheLatestCall()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        var peer = await fixture.Seed.ProfileAsync();
+        var conversationId = await fixture.Seed.ConversationAsync(caller, peer);
+        await fixture.Seed.CallEntryAsync(conversationId, peer, "missed");
+
+        using var body = await ListAsync(caller);
+
+        var item = body.RootElement.GetProperty("items").EnumerateArray().Single();
+        item.GetProperty("latest_message_body").GetString().ShouldBe("");
+        var latestCall = item.GetProperty("latest_call");
+        latestCall.GetProperty("caller_id").GetString().ShouldBe(peer);
+        latestCall.GetProperty("outcome").GetString().ShouldBe("missed");
+        latestCall.GetProperty("duration_seconds").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task List_WithATextLast_HasNoLatestCall()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        await ChatWithMessageAsync(caller, DateTimeOffset.UtcNow);
+
+        using var body = await ListAsync(caller);
+
+        body.RootElement.GetProperty("items")[0].GetProperty("latest_call").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
     private async Task<(string Peer, string ConversationId)> ChatWithMessageAsync(string caller, DateTimeOffset at)
     {
         var peer = await fixture.Seed.ProfileAsync();

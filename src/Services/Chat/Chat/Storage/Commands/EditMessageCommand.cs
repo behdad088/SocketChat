@@ -33,6 +33,8 @@ public class EditMessageCommand
         var message = await session.LoadAsync<MessageDocument>(parameters.MessageId, ct);
         if (message is null)
             return new EditMessageResult.NotFound();
+        if (message.Kind == MessageKinds.Call)
+            return new EditMessageResult.NotAllowed();
         if (message.SenderId != parameters.EditorId)
             return new EditMessageResult.NotAllowed();
         if (message.IsDeleted)

@@ -1,4 +1,5 @@
 using Chat.Messaging;
+using Chat.Storage.Documents;
 using FluentValidation;
 
 namespace Chat.EventProcessor.Messaging;
@@ -12,6 +13,23 @@ public sealed class MessageCreatedEventValidator : AbstractValidator<MessageCrea
         RuleFor(e => e.SenderId).NotEmpty();
         RuleFor(e => e.RecipientId).NotEmpty();
         // Postgres rejects a NUL character in jsonb, so the save could never succeed.
-        RuleFor(e => e.Content).NotEmpty().Must(content => !content.Contains('\0'));
+        RuleFor(e => e.Content).Must(content => !content.Contains('\0'));
+        RuleFor(e => e.Kind).Must(kind => kind is null or MessageKinds.Call);
+
+        When(e => e.Kind is null, () =>
+        {
+            RuleFor(e => e.Content).NotEmpty();
+            RuleFor(e => e.Call).Null();
+        });
+
+        When(e => e.Kind == MessageKinds.Call, () =>
+        {
+            RuleFor(e => e.Content).Empty();
+            RuleFor(e => e.RepliedTo).Null();
+            RuleFor(e => e.Call).NotNull();
+            RuleFor(e => e.Call!.CallId).NotEmpty().When(e => e.Call is not null);
+            RuleFor(e => e.Call!.Outcome).Must(CallOutcomes.All.Contains).When(e => e.Call is not null);
+            RuleFor(e => e.Call!.DurationSeconds).GreaterThanOrEqualTo(0).When(e => e.Call is not null);
+        });
     }
 }

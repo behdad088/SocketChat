@@ -479,6 +479,16 @@ public class SendMessageTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task Send_ReplyingToACallEntry_IsNotAllowed()
+    {
+        await using var chat = await ChatAsync();
+        var target = await fixture.Seed.CallEntryAsync(chat.ConversationId, chat.Recipient, "missed");
+
+        await SendAsync(chat.SenderConnection, Request(chat.ConversationId) with { RepliedTo = target })
+            .ShouldFailWithAsync(HubErrors.NotAllowed);
+    }
+
+    [Fact]
     public async Task Send_ReplyingToAMessageOfAnotherConversation_FailsInvalid()
     {
         await using var chat = await ChatAsync();

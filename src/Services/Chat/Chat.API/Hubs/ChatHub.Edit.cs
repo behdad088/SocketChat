@@ -91,7 +91,7 @@ public sealed partial class ChatHub
 
         return await FindMessageAsync(session, conversationId, messageId, ct) switch
         {
-            MessageState.Saved => conversation,
+            MessageState.Saved or MessageState.Call => conversation,
             MessageState.Pending => throw HubErrors.Of(HubErrors.NotSavedYet),
             _ => throw HubErrors.Of(HubErrors.NotFound)
         };

@@ -6,6 +6,7 @@ public static class DependencyInjectionExtensions
     {
         services.Configure<TurnOptions>(configuration.GetSection(TurnOptions.SectionName));
         services.AddSingleton<TurnCredentials>();
+        services.AddSingleton<CallEntryPublisher>();
         return services;
     }
 }

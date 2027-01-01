@@ -167,6 +167,19 @@ public class SetReactionCommandTests(PostgresFixture fixture)
         result.ShouldBeOfType<SetReactionResult.NotFound>();
     }
 
+    [Fact]
+    public async Task SetReaction_OnACallEntry_IsNotAllowed()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var messageId = MessageIdAt(1);
+        await fixture.PersistCallAsync(chat, chat.UserId, messageId, CallOutcomes.Completed, 10);
+
+        var result = await SetAsync(messageId, chat.PeerUserId, "👍");
+
+        result.ShouldBeOfType<SetReactionResult.NotAllowed>();
+        (await fixture.LoadAsync<MessageDocument>(messageId))!.Reactions.ShouldBeNull();
+    }
+
     private async Task<SetReactionResult> SetAsync(string messageId, string userId, string emoji)
     {
         await using var session = fixture.Store.LightweightSession();

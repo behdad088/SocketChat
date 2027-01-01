@@ -41,4 +41,7 @@ public sealed record PendingMessageResponse(
     [property: JsonPropertyName("sender_id")] string SenderId,
     [property: JsonPropertyName("content")] string Content,
     [property: JsonPropertyName("replied_to")] string? RepliedTo,
-    [property: JsonPropertyName("created_at")] DateTimeOffset CreatedAt);
+    [property: JsonPropertyName("created_at")] DateTimeOffset CreatedAt,
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("call"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    CallResponse? Call);

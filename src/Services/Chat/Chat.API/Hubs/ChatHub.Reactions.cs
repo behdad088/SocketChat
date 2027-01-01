@@ -36,6 +36,8 @@ public sealed partial class ChatHub
                 return;
             case WriteAttempt<SetReactionResult>.Saved { Value: SetReactionResult.Deleted }:
                 throw HubErrors.Of(HubErrors.Deleted);
+            case WriteAttempt<SetReactionResult>.Saved { Value: SetReactionResult.NotAllowed }:
+                throw HubErrors.Of(HubErrors.NotAllowed);
             case WriteAttempt<SetReactionResult>.Saved:
                 throw HubErrors.Of(HubErrors.NotFound);
             default:

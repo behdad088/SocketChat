@@ -12,6 +12,8 @@ public sealed record MessageDocument
     public required string SenderId { get; init; }
 
     public required string Content { get; init; }
+    public string? Kind { get; init; }
+    public CallRecord? Call { get; init; }
     public string? RepliedTo { get; init; }
     public UserReaction[]? Reactions { get; init; }
     public required DateTimeOffset CreatedAt { get; init; }

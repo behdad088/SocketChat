@@ -40,6 +40,9 @@ public class MarkChannelReadCommand
             message.ConversationId == channel.ConversationId &&
             message.SenderId == parameters.PeerUserId &&
             !message.IsDeleted &&
+            (message.Kind == null ||
+             message.Call!.Outcome == CallOutcomes.Missed ||
+             message.Call!.Outcome == CallOutcomes.Busy) &&
             message.Id.CompareTo(parameters.MessageId) > 0, ct);
 
         // Every write to the channel bumps Version, so if one lands after the load above (a persisted

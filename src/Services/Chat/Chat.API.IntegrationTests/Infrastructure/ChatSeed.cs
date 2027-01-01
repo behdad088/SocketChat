@@ -75,6 +75,21 @@ public sealed class ChatSeed(IServiceProvider services)
         return messageId;
     }
 
+    public async Task<string> CallEntryAsync(
+        string conversationId, string callerId, string outcome, int? durationSeconds = null,
+        DateTimeOffset? createdAt = null)
+    {
+        var at = createdAt ?? DateTimeOffset.UtcNow;
+        var messageId = Ulid.NewUlid(at).ToString();
+        var call = new CallRecord { CallId = "call-" + messageId, Outcome = outcome, DurationSeconds = durationSeconds };
+        var result = await WriteAsync(session => services.GetRequiredService<PersistMessage>()(
+            session,
+            new PersistMessageParameters(messageId, conversationId, callerId, "", null, at, call),
+            CancellationToken.None));
+        result.ShouldBeOfType<PersistMessageResult.Persisted>();
+        return messageId;
+    }
+
     public async Task SetPreferencesAsync(string userId, string peerUserId, ChannelState? state, bool? isPinned)
     {
         var result = await WriteAsync(session => services.GetRequiredService<SetChannelPreferences>()(

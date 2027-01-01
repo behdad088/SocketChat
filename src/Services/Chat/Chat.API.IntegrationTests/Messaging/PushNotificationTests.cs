@@ -230,6 +230,47 @@ public class PushNotificationTests(ChatApiFixture fixture)
         factory.CreateClient(nameof(IWebPushSender)).Timeout.ShouldBe(TimeSpan.FromSeconds(10));
     }
 
+    [Theory]
+    [InlineData(CallOutcomes.Missed)]
+    [InlineData(CallOutcomes.Busy)]
+    public async Task Persisted_MissedOrBusyCall_PushesMissedVoiceCall(string outcome)
+    {
+        var chat = await CallChatAsync(outcome);
+        var endpoint = await fixture.Seed.PushSubscriptionAsync(chat.Recipient);
+
+        await PublishAsync(chat);
+
+        var push = await fixture.Push.WaitForAsync(endpoint);
+        using var payload = JsonDocument.Parse(push.Payload);
+        payload.RootElement.GetProperty("type").GetString().ShouldBe("message");
+        payload.RootElement.GetProperty("message_id").GetString().ShouldBe(chat.MessageId);
+        payload.RootElement.GetProperty("preview").GetString().ShouldBe("📞 Missed voice call");
+    }
+
+    [Theory]
+    [InlineData(CallOutcomes.Completed)]
+    [InlineData(CallOutcomes.Declined)]
+    [InlineData(CallOutcomes.Failed)]
+    public async Task Persisted_OtherCallOutcomes_SendNothing(string outcome)
+    {
+        var chat = await CallChatAsync(outcome);
+        var endpoint = await fixture.Seed.PushSubscriptionAsync(chat.Recipient);
+
+        await PublishAndWaitAsync(chat);
+
+        await Task.Delay(SilenceWindow);
+        fixture.Push.SentTo(endpoint).ShouldBeEmpty();
+    }
+
+    private async Task<Chat> CallChatAsync(string outcome)
+    {
+        var caller = await fixture.Seed.ProfileAsync("Test", "Caller");
+        var callee = await fixture.Seed.ProfileAsync();
+        var conversationId = await fixture.Seed.ConversationAsync(caller, callee);
+        var messageId = await fixture.Seed.CallEntryAsync(conversationId, caller, outcome);
+        return new Chat(caller, callee, conversationId, messageId);
+    }
+
     private sealed record Chat(string Sender, string Recipient, string ConversationId, string MessageId);
 
     private async Task<Chat> ChatAsync(string content = "test")

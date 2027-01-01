@@ -86,7 +86,8 @@ public class Endpoint(
                     .Where(message => !listed.Contains(message.MessageId))
                     .Select(message => new PendingMessageResponse(
                         message.MessageId, message.ConversationId, message.SenderId, message.Content,
-                        message.RepliedTo, message.CreatedAt))
+                        message.RepliedTo, message.CreatedAt, message.Kind ?? MessageResponse.TextKind,
+                        CallResponse.From(message.Call)))
                     .ToList(),
                 change.IsComplete,
                 receipts.VisiblePosition(peerId));

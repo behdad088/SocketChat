@@ -15,7 +15,9 @@ public sealed record ChatMessageNotification(
     DateTimeOffset? UpdatedAt,
     bool IsEdited,
     bool IsDeleted,
-    DateTimeOffset? DeletedAt)
+    DateTimeOffset? DeletedAt,
+    string Kind,
+    CallNotification? Call)
 {
     public static ChatMessageNotification From(MessageCreatedEvent message) => new(
         message.MessageId,
@@ -29,7 +31,11 @@ public sealed record ChatMessageNotification(
         null,
         false,
         false,
-        null);
+        null,
+        message.Kind ?? Features.MessageResponse.TextKind,
+        message.Call is null
+            ? null
+            : new CallNotification(message.Call.CallId, message.Call.Outcome, message.Call.DurationSeconds));
 
     public static ChatMessageNotification From(MessageDocument message) => new(
         message.Id,
@@ -43,7 +49,13 @@ public sealed record ChatMessageNotification(
         message.UpdatedAt,
         message.IsEdited,
         message.IsDeleted,
-        message.DeletedAt);
+        message.DeletedAt,
+        message.Kind ?? Features.MessageResponse.TextKind,
+        message.Call is null
+            ? null
+            : new CallNotification(message.Call.CallId, message.Call.Outcome, message.Call.DurationSeconds));
 }
+
+public sealed record CallNotification(string CallId, string Outcome, int? DurationSeconds);
 
 public sealed record ReactionNotification(string UserId, string Emoji, DateTimeOffset CreatedAt);

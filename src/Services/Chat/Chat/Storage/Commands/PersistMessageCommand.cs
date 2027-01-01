@@ -11,7 +11,8 @@ public record PersistMessageParameters(
     string SenderId,
     string Content,
     string? RepliedTo,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    CallRecord? Call = null);
 
 public abstract record PersistMessageResult
 {
@@ -58,6 +59,8 @@ public class PersistMessageCommand
             ConversationId = parameters.ConversationId,
             SenderId = parameters.SenderId,
             Content = parameters.Content,
+            Kind = parameters.Call is null ? null : MessageKinds.Call,
+            Call = parameters.Call,
             RepliedTo = parameters.RepliedTo,
             CreatedAt = parameters.CreatedAt,
             Version = 1
@@ -70,6 +73,15 @@ public class PersistMessageCommand
             .Set(stored => stored.LastMessageAt, parameters.CreatedAt);
 
         var preview = Preview(parameters.Content);
+        var latestCall = parameters.Call is null
+            ? null
+            : new CallPreview
+            {
+                CallerId = parameters.SenderId,
+                Outcome = parameters.Call.Outcome,
+                DurationSeconds = parameters.Call.DurationSeconds
+            };
+        var countsAsUnread = parameters.Call is null || CallOutcomes.CountsAsUnread(parameters.Call.Outcome);
         // Postgres locks rows in statement order, so every save that writes both channel rows patches them
         // in Participants order; a message saved alongside an edit or delete would otherwise deadlock.
         foreach (var userId in conversation.Participants)
@@ -82,13 +94,14 @@ public class PersistMessageCommand
                     (channel.LastMessageId == null || channel.LastMessageId.CompareTo(parameters.MessageId) < 0))
                 .Set(channel => channel.LastMessageId, parameters.MessageId)
                 .Set(channel => channel.LastMessageAt, parameters.CreatedAt)
-                .Set(channel => channel.LatestMessageBody, preview);
+                .Set(channel => channel.LatestMessageBody, preview)
+                .Set(channel => channel.LatestCall, latestCall);
 
             session.Patch<UserChannelDocument>(channel =>
                     channel.Id == channelId && channel.State == ChannelState.Archived)
                 .Set(channel => channel.State, ChannelState.Active);
 
-            if (userId == recipientId)
+            if (userId == recipientId && countsAsUnread)
                 session.Patch<UserChannelDocument>(channel =>
                         channel.Id == channelId &&
                         (channel.LastReadMessageId == null || channel.LastReadMessageId.CompareTo(parameters.MessageId) < 0))

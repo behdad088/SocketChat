@@ -122,6 +122,26 @@ public class EditDeleteMessageTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task Edit_CallEntry_FailsNotAllowed()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var entryId = await fixture.Seed.CallEntryAsync(chat.ConversationId, chat.Sender, "completed", 10);
+
+        await EditAsync(chat.SenderConnection, new EditMessageRequest(chat.ConversationId, entryId, "test edited"))
+            .ShouldFailWithAsync(HubErrors.NotAllowed);
+    }
+
+    [Fact]
+    public async Task Delete_CallEntry_FailsNotAllowed()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var entryId = await fixture.Seed.CallEntryAsync(chat.ConversationId, chat.Sender, "completed", 10);
+
+        await DeleteAsync(chat.SenderConnection, new DeleteMessageRequest(chat.ConversationId, entryId))
+            .ShouldFailWithAsync(HubErrors.NotAllowed);
+    }
+
+    [Fact]
     public async Task Edit_AfterFifteenMinutes_FailsExpired()
     {
         await using var chat = await fixture.ChatAsync();

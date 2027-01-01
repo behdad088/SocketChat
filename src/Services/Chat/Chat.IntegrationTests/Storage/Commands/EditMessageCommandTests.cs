@@ -216,6 +216,19 @@ public class EditMessageCommandTests(PostgresFixture fixture)
         result.ShouldBeOfType<EditMessageResult.Deleted>();
     }
 
+    [Fact]
+    public async Task Edit_CallEntry_IsNotAllowed()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var messageId = MessageIdAt(1);
+        await fixture.PersistCallAsync(chat, chat.UserId, messageId, CallOutcomes.Completed, 10);
+
+        var result = await EditAsync(messageId, chat.UserId, "test edited");
+
+        result.ShouldBeOfType<EditMessageResult.NotAllowed>();
+        (await fixture.LoadAsync<MessageDocument>(messageId))!.Content.ShouldBe("");
+    }
+
     private async Task<EditMessageResult> EditAsync(
         string messageId, string editorId, string content, DateTimeOffset? editedAt = null)
     {

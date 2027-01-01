@@ -35,6 +35,21 @@ public static class TestConversations
         return result;
     }
 
+    public static async Task<PersistMessageResult> PersistCallAsync(
+        this PostgresFixture fixture, TestConversation chat, string callerId, string messageId, string outcome,
+        int? durationSeconds = null)
+    {
+        await using var session = fixture.Store.LightweightSession();
+        var call = new CallRecord { CallId = "call-" + messageId, Outcome = outcome, DurationSeconds = durationSeconds };
+        var result = await new PersistMessageCommand().Execute(
+            session,
+            new PersistMessageParameters(
+                messageId, chat.ConversationId, callerId, "", null, Ulid.Parse(messageId).Time, call),
+            CancellationToken.None);
+        await session.SaveChangesAsync();
+        return result;
+    }
+
     public static async Task<UserChannelDocument> LoadChannelAsync(this PostgresFixture fixture, string userId, string peerUserId)
     {
         await using var query = fixture.Store.QuerySession();
