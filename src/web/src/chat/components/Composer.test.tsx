@@ -139,6 +139,26 @@ describe('Composer', () => {
     expect(onTextChange).toHaveBeenLastCalledWith('hi')
   })
 
+  it('reports an empty text after sending', () => {
+    const onTextChange = vi.fn()
+    render(<Composer onSend={vi.fn()} onTextChange={onTextChange} disabled={false} />)
+
+    fireEvent.change(input(), { target: { value: 'hi' } })
+    fireEvent.keyDown(input(), { key: 'Enter' })
+
+    expect(onTextChange).toHaveBeenLastCalledWith('')
+  })
+
+  it('does not report a change when the send is refused', () => {
+    const onTextChange = vi.fn()
+    render(<Composer onSend={vi.fn()} onTextChange={onTextChange} disabled={false} />)
+
+    fireEvent.change(input(), { target: { value: 'a'.repeat(4001) } })
+    fireEvent.keyDown(input(), { key: 'Enter' })
+
+    expect(onTextChange).not.toHaveBeenCalledWith('')
+  })
+
   it('reports an inserted emoji as a text change', async () => {
     const onTextChange = vi.fn()
     render(<Composer onSend={vi.fn()} onTextChange={onTextChange} disabled={false} />)

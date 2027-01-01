@@ -92,14 +92,23 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
     reconnected: () => void catchUp(checkpoints(useChatStore.getState())),
   }
   // SignalR can still deliver an event after stop(); by then the store may belong to the next user.
-  const events = Object.fromEntries(
-    Object.entries(handlers).map(([name, handler]) => [
-      name,
-      (...args: unknown[]) => {
-        if (!stopped) (handler as (...values: unknown[]) => void)(...args)
-      },
-    ]),
-  ) as unknown as ChatHubEvents
+  const guarded =
+    <A extends unknown[]>(handler: (...args: A) => void) =>
+    (...args: A) => {
+      if (!stopped) handler(...args)
+    }
+  const events: ChatHubEvents = {
+    messageReceived: guarded(handlers.messageReceived),
+    messageUpdated: guarded(handlers.messageUpdated),
+    messageProcessed: guarded(handlers.messageProcessed),
+    channelUpdated: guarded(handlers.channelUpdated),
+    presenceChanged: guarded(handlers.presenceChanged),
+    readReceipt: guarded(handlers.readReceipt),
+    settingsUpdated: guarded(handlers.settingsUpdated),
+    typingChanged: guarded(handlers.typingChanged),
+    connectionChanged: guarded(handlers.connectionChanged),
+    reconnected: guarded(handlers.reconnected),
+  }
 
   // Sends are resent first: sync's pending messages carry no correlation id, so a send the hub already took
   // would otherwise come back as a second copy beside the one marked "Not sent".

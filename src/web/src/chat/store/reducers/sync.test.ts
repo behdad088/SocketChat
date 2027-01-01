@@ -4,7 +4,7 @@ import { emptyChatData, type ChatData, type OutboxEntry } from '../../model.ts'
 import { MIN_ULID } from '../../ulid.ts'
 import { channelDto, messageDto, messageId, received } from '../../../test/chatFixtures.ts'
 import { channelLoaded } from './channels.ts'
-import { historyLoaded, messageProcessed, messageReceived } from './messages.ts'
+import { historyLoaded, localId, messageProcessed, messageReceived } from './messages.ts'
 import { sendAccepted, sendFailed, sendStarted } from './outbox.ts'
 import { checkpoints, expireOldSends, settingsUpdated, synced, unconfirmedSends } from './sync.ts'
 
@@ -131,7 +131,7 @@ describe('synced', () => {
       correlationId: 'corr-1',
       conversationId: 'C1',
       content: 'test',
-      tempId: 'local:corr-1',
+      tempId: localId(Date.parse('2026-12-30T12:00:00Z'), 'corr-1'),
       messageId: null,
       startedAt: Date.parse('2026-12-30T12:00:00Z'),
     }
@@ -160,7 +160,7 @@ describe('unconfirmed sends', () => {
     correlationId: 'corr-1',
     conversationId: 'C1',
     content: 'Hello',
-    tempId: 'local:corr-1',
+    tempId: localId(startedAt, 'corr-1'),
     messageId: null,
     startedAt,
   }
@@ -174,11 +174,11 @@ describe('unconfirmed sends', () => {
 
   it('marks a send of 10 minutes failed instead of resending it', () => {
     expect(unconfirmedSends(state, minutes(10))).toEqual([])
-    expect(expireOldSends(state, minutes(10)).messages.C1.byId['local:corr-1'].status).toBe('failed')
+    expect(expireOldSends(state, minutes(10)).messages.C1.byId[entry.tempId].status).toBe('failed')
   })
 
   it('does not resend a rate-limited send after a reconnect', () => {
-    const other = { ...entry, correlationId: 'corr-2', tempId: 'local:corr-2' }
+    const other = { ...entry, correlationId: 'corr-2', tempId: localId(startedAt, 'corr-2') }
     const both = sendStarted(sendStarted(loaded([1]), entry), other)
     const failed = sendFailed(sendFailed(both, 'corr-1', 'rate_limited'), 'corr-2', 'unavailable')
 

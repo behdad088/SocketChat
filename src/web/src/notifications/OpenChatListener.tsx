@@ -27,7 +27,8 @@ function OpenChatListener() {
       if (isOpenChat(event.data) && isAppPath(event.data.url)) navigate(event.data.url)
     }
     worker.addEventListener('message', onMessage)
-    // Messages wait in a queue until the page starts them; a click can arrive before the page finished loading.
+    // Until DOMContentLoaded the worker's messages are queued, and unlike setting onmessage, adding a listener
+    // doesn't release them.
     worker.startMessages()
     return () => worker.removeEventListener('message', onMessage)
   }, [navigate])

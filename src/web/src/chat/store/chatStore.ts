@@ -122,11 +122,13 @@ async function refusedAs429<T>(call: () => Promise<T>): Promise<T | typeof TOO_M
   }
 }
 
-// Keyed by user as well: a request still in flight at sign-out must not hold back the next user's.
+// Each start and reset begins a new session. Requests are keyed by it, so one still in flight at sign-out holds back
+// nothing in the next session, even when the same user signs in again.
+let session = 0
 const listsInFlight = new Set<string>()
 const historyInFlight = new Set<string>()
 const readInFlight = new Map<string, string>()
-const inFlightKey = (me: string | null, key: string) => `${me}:${key}`
+const inFlightKey = (started: number, key: string) => `${started}:${key}`
 
 // Every action is a pure reducer from ./reducers applied to the current data. Async actions drop their result
 // when the session changed while they waited.
@@ -134,10 +136,10 @@ export const useChatStore = create<ChatStore>()((set, get) => {
   const apply = <A extends unknown[]>(reducer: (state: ChatData, ...args: A) => ChatData) =>
     (...args: A) => set((store) => reducer(store, ...args))
 
-  const sameSession = (me: string | null) => me !== null && get().me === me
+  const sameSession = (started: number) => started === session && get().me !== null
 
   const invokeSend = async (entry: OutboxEntry) => {
-    const me = get().me
+    const started = session
     try {
       const result = await connectedHub().sendMessage({
         conversationId: entry.conversationId,
@@ -145,15 +147,18 @@ export const useChatStore = create<ChatStore>()((set, get) => {
         repliedTo: null,
         correlationId: entry.correlationId,
       })
-      if (sameSession(me)) set((store) => sendAccepted(store, entry.correlationId, result))
+      if (sameSession(started)) set((store) => sendAccepted(store, entry.correlationId, result))
     } catch (error) {
-      if (sameSession(me)) set((store) => sendFailed(store, entry.correlationId, hubErrorCode(error)))
+      if (sameSession(started)) set((store) => sendFailed(store, entry.correlationId, hubErrorCode(error)))
     }
   }
 
   return {
     ...emptyChatData,
-    startSession: apply(sessionStarted),
+    startSession(me) {
+      session += 1
+      set((store) => sessionStarted(store, me))
+    },
     setConnection: apply(connectionChanged),
     setOpenConversation: apply(openConversationChanged),
     setReadReceipts: apply(settingsLoaded),
@@ -180,29 +185,29 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     },
 
     async updateReadReceipts(enabled) {
-      const me = get().me
+      const started = session
       const settings = await api.updateSettings(enabled)
-      if (sameSession(me)) set((store) => settingsLoaded(store, settings.read_receipts))
+      if (sameSession(started)) set((store) => settingsLoaded(store, settings.read_receipts))
     },
 
     async loadSettings() {
-      const me = get().me
+      const started = session
       const settings = await api.getSettings()
-      if (sameSession(me)) set((store) => settingsLoaded(store, settings.read_receipts))
+      if (sameSession(started)) set((store) => settingsLoaded(store, settings.read_receipts))
     },
 
     async loadList(list, more) {
-      const { me, lists } = get()
-      const cursor = more ? lists[list].nextCursor : null
-      const key = inFlightKey(me, list)
+      const started = session
+      const cursor = more ? get().lists[list].nextCursor : null
+      const key = inFlightKey(started, list)
       if ((more && !cursor) || listsInFlight.has(key)) return
 
       listsInFlight.add(key)
       try {
         const page = await api.listChannels(list === 'archived', cursor)
-        if (sameSession(me)) set((store) => channelsLoaded(store, list, page, !more))
+        if (sameSession(started)) set((store) => channelsLoaded(store, list, page, !more))
       } catch (error) {
-        if (sameSession(me)) set((store) => listLoadFailed(store, list))
+        if (sameSession(started)) set((store) => listLoadFailed(store, list))
         throw error
       } finally {
         listsInFlight.delete(key)
@@ -210,23 +215,23 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     },
 
     async loadConversation(conversationId) {
-      const me = get().me
+      const started = session
       const dto = await api.getConversation(conversationId)
-      if (!dto || !sameSession(me)) return false
+      if (!dto || !sameSession(started)) return false
       set((store) => channelLoaded(store, dto))
       return true
     },
 
     async loadHistory(conversationId, older) {
-      const me = get().me
+      const started = session
       const before = older ? (get().messages[conversationId]?.nextBefore ?? null) : null
-      const key = inFlightKey(me, conversationId)
+      const key = inFlightKey(started, conversationId)
       if ((older && !before) || historyInFlight.has(key)) return
 
       historyInFlight.add(key)
       try {
         const page = await api.getMessages(conversationId, before)
-        if (sameSession(me)) set((store) => historyLoaded(store, conversationId, page, !older))
+        if (sameSession(started)) set((store) => historyLoaded(store, conversationId, page, !older))
       } finally {
         historyInFlight.delete(key)
       }
@@ -255,16 +260,16 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     },
 
     async markRead(conversationId) {
-      const me = get().me
+      const started = session
       const target = selectReadTarget(get(), conversationId)
       const channel = get().channels[conversationId]
-      const key = inFlightKey(me, conversationId)
+      const key = inFlightKey(started, conversationId)
       if (!target || !channel || readInFlight.get(key) === target) return
 
       readInFlight.set(key, target)
       try {
         const updated = await api.markRead(channel.peer.userId, target)
-        if (sameSession(me)) set((store) => channelStateChanged(store, updated))
+        if (sameSession(started)) set((store) => channelStateChanged(store, updated))
       } finally {
         if (readInFlight.get(key) === target) readInFlight.delete(key)
       }
@@ -285,12 +290,12 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     async setPreferences(conversationId, change) {
       const channel = get().channels[conversationId]
       if (!channel) return
-      const me = get().me
+      const started = session
       const updated = await api.setChannelPreferences(channel.peer.userId, {
         state: change.state,
         is_pinned: change.isPinned,
       })
-      if (sameSession(me)) set((store) => channelStateChanged(store, updated))
+      if (sameSession(started)) set((store) => channelStateChanged(store, updated))
     },
 
     async startChatByEmail(email) {
@@ -305,6 +310,9 @@ export const useChatStore = create<ChatStore>()((set, get) => {
       return { outcome: 'started', conversationId }
     },
 
-    reset: () => set(emptyChatData),
+    reset() {
+      session += 1
+      set(emptyChatData)
+    },
   }
 })
