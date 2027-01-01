@@ -5,6 +5,9 @@ namespace Chat.Storage.Documents;
 
 public sealed record PushSubscriptionDocument
 {
+    // Saving one more evicts the user's oldest: an old subscription is usually a browser that is gone.
+    public const int MaxPerUser = 10;
+
     public required string Id { get; init; }
     public required string UserId { get; init; }
     public required string Endpoint { get; init; }

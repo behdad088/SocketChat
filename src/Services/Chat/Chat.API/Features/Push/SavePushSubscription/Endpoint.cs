@@ -19,8 +19,8 @@ public class Endpoint(
     public override async Task HandleAsync(Request req, CancellationToken ct)
     {
         await using var session = store.LightweightSession();
-        savePushSubscription(session, new SavePushSubscriptionParameters(
-            User.UserId(), req.Endpoint!, req.Keys!.P256dh!, req.Keys.Auth!, timeProvider.GetUtcNow()));
+        await savePushSubscription(session, new SavePushSubscriptionParameters(
+            User.UserId(), req.Endpoint!, req.Keys!.P256dh!, req.Keys.Auth!, timeProvider.GetUtcNow()), ct);
         await session.SaveChangesAsync(ct);
         await Send.NoContentAsync(ct);
     }

@@ -42,6 +42,48 @@ public class PushSubscriptionCommandTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task Save_BeyondTenSubscriptions_DropsTheOldest()
+    {
+        var userId = Guid.NewGuid().ToString();
+        var endpoints = Enumerable.Range(0, 11).Select(_ => NewEndpoint()).ToList();
+
+        for (var index = 0; index < endpoints.Count; index++)
+            await SaveAsync(userId, endpoints[index], At.AddMinutes(index));
+
+        (await ListAsync(userId)).Select(subscription => subscription.Endpoint)
+            .ShouldBe(endpoints.Skip(1), ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Save_AnExistingEndpointAgain_KeepsIt()
+    {
+        var userId = Guid.NewGuid().ToString();
+        var endpoints = Enumerable.Range(0, 10).Select(_ => NewEndpoint()).ToList();
+        for (var index = 0; index < endpoints.Count; index++)
+            await SaveAsync(userId, endpoints[index], At.AddMinutes(index));
+
+        await SaveAsync(userId, endpoints[0], At.AddMinutes(10));
+        var eleventh = NewEndpoint();
+        await SaveAsync(userId, eleventh, At.AddMinutes(11));
+
+        // The first endpoint was saved again at minute 10, so the second one is now the oldest.
+        (await ListAsync(userId)).Select(subscription => subscription.Endpoint)
+            .ShouldBe(endpoints.Where((_, index) => index != 1).Append(eleventh), ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Save_DoesNotEvictAnotherUsersSubscriptions()
+    {
+        var first = Guid.NewGuid().ToString();
+        for (var index = 0; index < 10; index++)
+            await SaveAsync(first, NewEndpoint(), At.AddMinutes(index));
+
+        await SaveAsync(Guid.NewGuid().ToString(), NewEndpoint(), At.AddMinutes(20));
+
+        (await ListAsync(first)).Count.ShouldBe(10);
+    }
+
+    [Fact]
     public async Task Delete_OtherUsersEndpoint_KeepsIt()
     {
         var owner = Guid.NewGuid().ToString();
@@ -82,11 +124,13 @@ public class PushSubscriptionCommandTests(PostgresFixture fixture)
 
     private static string NewEndpoint() => $"https://push.test/{Guid.NewGuid():N}";
 
-    private async Task SaveAsync(string userId, string endpoint)
+    private Task SaveAsync(string userId, string endpoint) => SaveAsync(userId, endpoint, At);
+
+    private async Task SaveAsync(string userId, string endpoint, DateTimeOffset at)
     {
         await using var session = fixture.Store.LightweightSession();
-        new SavePushSubscriptionCommand().Execute(
-            session, new SavePushSubscriptionParameters(userId, endpoint, "p256dh", "auth", At));
+        await new SavePushSubscriptionCommand().Execute(
+            session, new SavePushSubscriptionParameters(userId, endpoint, "p256dh", "auth", at), CancellationToken.None);
         await session.SaveChangesAsync();
     }
 
