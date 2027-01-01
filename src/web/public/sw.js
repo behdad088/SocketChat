@@ -17,18 +17,25 @@ self.addEventListener('push', (event) => {
   )
 })
 
+// The tab that registers the worker is otherwise left uncontrolled, and a notification click then opens a second tab.
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   event.waitUntil(
     (async () => {
       const conversationId = event.notification.data?.conversation_id
       const url = conversationId ? `/c/${encodeURIComponent(conversationId)}` : '/'
-      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-      const open = windows.find((client) => new URL(client.url).origin === self.location.origin)
+      // Only windows this worker controls; one it does not, such as a hard-reloaded tab, gets a new tab instead.
+      const [open] = await self.clients.matchAll({ type: 'window' })
       if (!open) return self.clients.openWindow(url)
       // The app routes the URL itself, which keeps its state; navigate() would reload the page.
-      await open.focus()
       open.postMessage({ type: 'open-chat', url })
+      try {
+        await open.focus()
+      } catch {
+        // The browser can refuse focus; the window has the message either way.
+      }
     })(),
   )
 })

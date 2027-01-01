@@ -68,10 +68,7 @@ function OpenConversation({ conversationId }: { conversationId: string }) {
       <Composer
         disabled={!connected || channel.peer.isDeleted}
         onTextChange={typing.input}
-        onSend={(content) => {
-          typing.stop()
-          void send(conversationId, content)
-        }}
+        onSend={(content) => void send(conversationId, content)}
       />
     </section>
   )

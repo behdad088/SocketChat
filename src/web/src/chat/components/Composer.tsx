@@ -25,6 +25,7 @@ function Composer({ onSend, onTextChange, disabled }: ComposerProps) {
     if (!canSend) return
     onSend(text.trim())
     setText('')
+    onTextChange?.('')
   }
 
   const insertEmoji = (emoji: string) => {
