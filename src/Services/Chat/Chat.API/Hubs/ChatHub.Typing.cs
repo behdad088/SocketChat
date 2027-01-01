@@ -9,7 +9,7 @@ public sealed partial class ChatHub
 {
     private static readonly TypingRequestValidator TypingValidator = new();
 
-    // Clients send this without waiting for a reply, so every failure after validation is dropped.
+    // Clients send this without waiting for a reply: a refused, unknown or unreadable call returns without an error.
     [Authorize(Policy = ChatPolicies.CanWrite)]
     public async Task Typing(TypingRequest request)
     {

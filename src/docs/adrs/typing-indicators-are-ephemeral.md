@@ -17,13 +17,14 @@ Typing is a hint relayed through the hub and never stored.
 
 - **Hub.** `Typing({ conversationId, isTyping })` checks the caller is a participant, using the Redis membership cache
   so it also works while Postgres is down, and sends `TypingChanged({ conversationId, userId, isTyping })` to the
-  other participant only. The Redis backplane carries it to their instance. Nothing goes to Postgres or Redis.
+  other participant only. The Redis backplane carries it to their instance.
 - **Sender.** The browser sends `true` when the text becomes non-empty, and again at most every 3 s while the text
   keeps changing. It sends `false` after 5 s without a keystroke, when the text is cleared or sent, and when the chat
   is closed. It uses SignalR `send`, which doesn't wait for a reply.
 - **Receiver.** The browser shows "typing…" until a `false` arrives, the peer's message arrives, the peer goes
-  offline, the connection drops, or 6 s pass without another `true`. The 6 s expiry is what guarantees a lost
-  "stopped" can't leave the indicator stuck: it allows two repeats to go missing.
+  offline, the connection drops, or 8 s pass without another `true`. The expiry is what guarantees a lost
+  "stopped" can't leave the indicator stuck. It is 8 s because repeats ride on keystrokes: someone still typing can
+  go 3 s without a repeat and then pause for up to 5 s before the next keystroke sends one.
 - **Failures are dropped.** A malformed request fails as `invalid`. Past that, an unknown conversation, a caller who
   isn't a participant, an empty `typing` jar or unreadable membership all end the call silently. The client isn't
   waiting for an answer and the user has nothing to do about it.
@@ -39,7 +40,8 @@ Typing is a hint relayed through the hub and never stored.
 
 ## Consequences
 
-- Every typing signal costs two Redis round trips on the server: the rate-limit jar and the membership lookup.
+- Every typing signal costs three Redis round trips on the server: the rate-limit jar, the membership lookup and the
+  backplane publish.
 - Typing from two devices at once shows as one typist. A stop from one device can hide the indicator for up to 3 s
   until the other device repeats.
 - Nothing about typing survives a reconnect or a restart, and nothing needs to.

@@ -1,5 +1,5 @@
 // The receiver owns the expiry: a lost "stopped" signal must never leave "typing…" showing.
-export const PEER_TYPING_EXPIRY_MS = 6_000
+export const PEER_TYPING_EXPIRY_MS = 8_000
 
 export interface PeerTyping {
   started(conversationId: string): void

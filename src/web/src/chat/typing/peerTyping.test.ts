@@ -5,7 +5,7 @@ describe('createPeerTyping', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  it('expires 6 s after the last start', () => {
+  it('expires 8 s after the last start', () => {
     const set = vi.fn()
     const typing = createPeerTyping(set)
 
@@ -14,7 +14,7 @@ describe('createPeerTyping', () => {
     expect(set).toHaveBeenCalledTimes(1)
     vi.advanceTimersByTime(1)
 
-    expect(PEER_TYPING_EXPIRY_MS).toBe(6_000)
+    expect(PEER_TYPING_EXPIRY_MS).toBe(8_000)
     expect(set.mock.calls).toEqual([
       ['C1', true],
       ['C1', false],
@@ -26,9 +26,9 @@ describe('createPeerTyping', () => {
     const typing = createPeerTyping(set)
 
     typing.started('C1')
-    vi.advanceTimersByTime(4_000)
+    vi.advanceTimersByTime(6_000)
     typing.started('C1')
-    vi.advanceTimersByTime(4_000)
+    vi.advanceTimersByTime(6_000)
 
     expect(set).not.toHaveBeenCalledWith('C1', false)
   })
