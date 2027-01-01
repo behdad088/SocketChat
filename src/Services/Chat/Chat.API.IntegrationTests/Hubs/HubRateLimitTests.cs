@@ -20,7 +20,9 @@ public class HubRateLimitTests(ChatApiFixture fixture) : IAsyncLifetime
             .UseSetting("RateLimits:SendBurst:Capacity", "3")
             .UseSetting("RateLimits:SendBurst:RefillEvery", "01:00:00")
             .UseSetting("RateLimits:Edit:Capacity", "2")
-            .UseSetting("RateLimits:Edit:RefillEvery", "01:00:00"));
+            .UseSetting("RateLimits:Edit:RefillEvery", "01:00:00")
+            .UseSetting("RateLimits:Typing:Capacity", "2")
+            .UseSetting("RateLimits:Typing:RefillEvery", "01:00:00"));
         return Task.CompletedTask;
     }
 
@@ -62,6 +64,23 @@ public class HubRateLimitTests(ChatApiFixture fixture) : IAsyncLifetime
         var resent = await SendAsync(chat.SenderConnection, third);
 
         resent.MessageId.ShouldBe(sent.MessageId);
+    }
+
+    [Fact]
+    public async Task Typing_OverTheJar_IsDroppedSilently()
+    {
+        await using var chat = await fixture.ChatAsync(_host);
+        var received = 0;
+        chat.RecipientConnection.On<TypingNotification>(
+            nameof(IChatClient.TypingChanged), _ => Interlocked.Increment(ref received));
+
+        // Capacity 2 with no refill: the third signal finds the jar empty.
+        for (var i = 0; i < 3; i++)
+            await chat.SenderConnection.InvokeAsync(
+                nameof(ChatHub.Typing), new TypingRequest(chat.ConversationId, true));
+
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        received.ShouldBe(2);
     }
 
     [Fact]

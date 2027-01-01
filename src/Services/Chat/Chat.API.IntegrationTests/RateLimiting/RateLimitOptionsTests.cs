@@ -11,6 +11,7 @@ public class RateLimitOptionsTests
     [InlineData("RateLimits:Edit:Capacity", "0")]
     [InlineData("RateLimits:NewChat:RefillEvery", "00:00:00")]
     [InlineData("RateLimits:Requests:RefillEvery", "00:00:00.0005")]
+    [InlineData("RateLimits:Typing:Capacity", "0")]
     public void StartupValidation_RejectsAJarThatCanNeverAllow(string key, string value)
     {
         var validator = Validator(new Dictionary<string, string?> { [key] = value });
