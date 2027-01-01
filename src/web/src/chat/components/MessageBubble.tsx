@@ -39,10 +39,12 @@ interface MessageBubbleProps {
   tick: Tick
   onRetry(correlationId: string): void
   onReply(message: Message): void
+  onJump(messageId: string): void
   onError(text: string): void
+  highlighted: boolean
 }
 
-function MessageBubble({ message, own, tick, onRetry, onReply, onError }: MessageBubbleProps) {
+function MessageBubble({ message, own, tick, onRetry, onReply, onJump, onError, highlighted }: MessageBubbleProps) {
   const me = useChatStore((store) => store.me)
   const edit = useChatStore((store) => store.edit)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -67,13 +69,15 @@ function MessageBubble({ message, own, tick, onRetry, onReply, onError }: Messag
   }
 
   const correlationId = message.correlationId
+  const repliedTo = message.repliedTo
   const tickInfo = own && tick in TICKS ? TICKS[tick as keyof typeof TICKS] : null
   const reactions = message.isDeleted ? [] : reactionCounts(message.reactions, me)
 
   return (
     <li
       ref={rowRef}
-      className={`chat-bubble-row${own ? ' chat-bubble-row--own' : ''}${menuOpen ? ' chat-bubble-row--menu' : ''}`}
+      data-message-id={message.id}
+      className={`chat-bubble-row${own ? ' chat-bubble-row--own' : ''}${menuOpen ? ' chat-bubble-row--menu' : ''}${highlighted ? ' chat-bubble-row--highlight' : ''}`}
     >
       <div className="chat-bubble-line">
         <div
@@ -84,8 +88,12 @@ function MessageBubble({ message, own, tick, onRetry, onReply, onError }: Messag
           onPointerCancel={cancelPress}
           onContextMenu={(event) => pressTimer.current !== null && event.preventDefault()}
         >
-          {message.repliedTo && !message.isDeleted && (
-            <ReplyQuote conversationId={message.conversationId} messageId={message.repliedTo} />
+          {repliedTo && !message.isDeleted && (
+            <ReplyQuote
+              conversationId={message.conversationId}
+              messageId={repliedTo}
+              onClick={() => onJump(repliedTo)}
+            />
           )}
           {editing ? (
             <EditMessage initial={message.content} onSave={save} onCancel={() => setEditing(false)} />
