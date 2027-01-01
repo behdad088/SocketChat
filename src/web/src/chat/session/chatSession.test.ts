@@ -234,11 +234,11 @@ describe('peer typing', () => {
     expect(useChatStore.getState().peerTyping).toEqual({})
   })
 
-  it('expires typing after 6 s without another event', () => {
+  it('expires typing after 8 s without another event', () => {
     const hub = start()
     hub.emit('typingChanged', typingStarted)
 
-    vi.advanceTimersByTime(6_000)
+    vi.advanceTimersByTime(8_000)
 
     expect(useChatStore.getState().peerTyping).toEqual({})
   })
@@ -250,7 +250,7 @@ describe('peer typing', () => {
     session = null
     useChatStore.setState({ peerTyping: { C1: true } })
 
-    vi.advanceTimersByTime(6_000)
+    vi.advanceTimersByTime(8_000)
 
     expect(useChatStore.getState().peerTyping).toEqual({ C1: true })
   })
