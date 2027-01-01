@@ -27,10 +27,12 @@ import {
   mediaConnected,
 } from '../store/reducers/call.ts'
 import { createCallEngine, type CallEngine, type CallEngineOptions } from './callEngine.ts'
+import type { CallNotifier } from './callNotifications.ts'
 import { getMicrophone, MicrophoneError } from './microphone.ts'
 import { createTones, type Tones } from './tones.ts'
 
 export const ENDED_SHOWN_MS = 2_000
+export const PROBLEM_SHOWN_MS = 8_000
 // The server's ring deadline (45 s) and connect deadline (20 s), plus 10 s, in case its CallEnded is lost.
 export const CLIENT_RING_TIMEOUT_MS = 55_000
 export const CLIENT_CONNECT_TIMEOUT_MS = 30_000
@@ -43,6 +45,7 @@ export interface CallControllerDeps {
   getMicrophone?: () => Promise<MediaStream>
   createEngine?: (options: CallEngineOptions) => CallEngine
   tones?: Tones
+  notifier?: CallNotifier
   now?: () => number
 }
 
@@ -99,6 +102,7 @@ export function createCallController(deps: CallControllerDeps): CallController {
   const createEngine = deps.createEngine ?? createCallEngine
   const tones = deps.tones ?? createTones()
   const now = deps.now ?? Date.now
+  const notifier: CallNotifier = deps.notifier ?? { incoming: () => {}, close: () => {} }
 
   let engine: CallEngine | null = null
   let stream: MediaStream | null = null
@@ -129,8 +133,9 @@ export function createCallController(deps: CallControllerDeps): CallController {
 
   const showEnding = () => {
     releaseMedia()
-    const callId = held()?.callId ?? null
-    setTimer(ENDED_SHOWN_MS, () => apply((state) => callCleared(state, callId)))
+    const call = held()
+    const callId = call?.callId ?? null
+    setTimer(call?.problem ? PROBLEM_SHOWN_MS : ENDED_SHOWN_MS, () => apply((state) => callCleared(state, callId)))
   }
 
   const fail = (problem: CallProblem) => {
@@ -197,8 +202,13 @@ export function createCallController(deps: CallControllerDeps): CallController {
     else if (call?.direction === 'incoming' && call.phase === 'ringing' && !call.bound) tones.play('ringtone')
     else tones.stop()
   }
+  const ringingIn = (call: ActiveCall | null) =>
+    call?.direction === 'incoming' && call.phase === 'ringing' && !call.bound ? call : null
   const unsubscribe = useChatStore.subscribe((store, previous) => {
-    if (store.call !== previous.call) updateTones(store.call)
+    if (store.call === previous.call) return
+    updateTones(store.call)
+    const stopped = ringingIn(previous.call)
+    if (stopped && ringingIn(store.call)?.callId !== stopped.callId) notifier.close(stopped.conversationId)
   })
 
   return {
@@ -308,8 +318,12 @@ export function createCallController(deps: CallControllerDeps): CallController {
     incomingCall(notification) {
       if (disposed || held()) return
       apply((state) => incomingCall(state, notification))
-      const { callId } = notification
+      const { callId, conversationId } = notification
       void hub.callRinging({ callId }).catch(() => {})
+      if (document.visibilityState === 'hidden') {
+        const peer = useChatStore.getState().channels[conversationId]?.peer
+        notifier.incoming(conversationId, peer ? peer.displayName : 'Unknown caller')
+      }
       setTimer(CLIENT_RING_TIMEOUT_MS, () => {
         const call = held()
         if (call?.callId === callId && !call.bound) clear(callId)

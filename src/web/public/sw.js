@@ -8,11 +8,14 @@ self.addEventListener('push', (event) => {
     data = {}
   }
 
+  // An incoming call rings until it is answered or dismissed; a tab closes it when the call is answered or ends.
+  const call = data.type === 'call' ? { requireInteraction: true, renotify: true, vibrate: [300, 200, 300] } : {}
   event.waitUntil(
     self.registration.showNotification(data.sender_name ?? 'New message', {
       body: data.preview ?? '',
       tag: data.conversation_id,
       data,
+      ...call,
     }),
   )
 })

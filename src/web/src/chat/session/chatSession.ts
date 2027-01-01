@@ -4,6 +4,7 @@ import type { ChatApi } from '../api/chatApi.ts'
 import type { ChatHub, ChatHubEvents, createChatHub } from '../api/hubClient.ts'
 import type { SyncCheckpoint } from '../api/types.ts'
 import { createCallController, setCallController, type CallController } from '../call/callController.ts'
+import { createCallNotifier } from '../call/callNotifications.ts'
 import { setChatApi, setChatHub, useChatStore } from '../store/chatStore.ts'
 import { checkpoints, unconfirmedSends } from '../store/reducers/sync.ts'
 import { createPeerTyping } from '../typing/peerTyping.ts'
@@ -85,7 +86,10 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
     settingsUpdated: (notification) => useChatStore.getState().applySettings(notification),
     typingChanged: ({ conversationId, isTyping }) =>
       isTyping ? peerTyping.started(conversationId) : peerTyping.stopped(conversationId),
-    incomingCall: (notification) => calls.incomingCall(notification),
+    incomingCall: (notification) => {
+      calls.incomingCall(notification)
+      loadUnknownConversation(notification.conversationId)
+    },
     callAccepted: (notification) => calls.callAccepted(notification),
     callSignal: (notification) => calls.callSignal(notification),
     callUpdated: (notification) => calls.callUpdated(notification),
@@ -175,7 +179,7 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
 
   const hub = createHub(events, accessToken)
   setChatHub(hub)
-  const calls = createCallController({ hub, api })
+  const calls = createCallController({ hub, api, notifier: createCallNotifier() })
   setCallController(calls)
   const exitCall = () => calls.exit()
   let stopped = false
