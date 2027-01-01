@@ -20,6 +20,20 @@ REST (`/v1/chat`) and SignalR (`/hubs/chat`).
 With `npm run dev`, `/v1/chat` and `/hubs/chat` are proxied to `VITE_CHAT_PROXY_TARGET` (default
 `https://localhost:7064`, Chat.API in docker compose).
 
+## End-to-end tests
+
+`e2e/` holds Playwright tests that place real voice calls between the two seeded users, in Chromium with a fake
+microphone. They run against the Docker stack, not in CI.
+
+1. `docker compose up` from `src/`. The tests sign in as `AliceSmith@email.com` and `BobSmith@email.com` (password
+   `Pass123$`), which Identity.API seeds.
+2. `npx playwright install chromium`, once.
+3. `npm run e2e`. Set `E2E_BASE_URL` to test another address (default `http://localhost:3000`).
+
+Each user may start 5 calls a minute, refilling 1 a minute, and a run places 3 per user. Wait about three minutes
+between full runs, or a call ends with "Too many calls. Wait a moment." A failed test keeps its trace in
+`test-results/` (`npx playwright show-trace <file>`).
+
 ## Manual check
 
 Service workers only run on HTTPS or `localhost`, so use `http://localhost:3000` (nginx) or the Vite dev server, not
@@ -43,6 +57,18 @@ and the notifications switch says so.
    message, then turn the network back on: nothing is lost or shown twice, and messages sent meanwhile appear.
 11. **Sign out in one tab:** with the app open in two tabs of the same browser, signing out in one sends the other to
     sign-in.
+12. **Voice call:** press 📞 in a chat header. The other user's browser rings and shows the incoming call. Accept;
+    both sides see the timer and hear each other. Mute stops your audio; End finishes the call, and both timelines
+    show `📞 Voice call · m:ss`.
+13. **Move during a call:** open another chat. The call panel stays on top, and its name goes back to the call's chat.
+14. **Decline:** the caller sees "Call declined", the callee's timeline shows "Declined voice call".
+15. **Missed call:** don't answer. After about 45 s the caller sees "No answer", and the callee's timeline shows a
+    red "Missed voice call".
+16. **Hidden tab:** with notifications allowed, put the callee's tab in the background and call. A notification
+    shows, and it goes away when the call is answered or ends.
+17. **Blocked microphone:** block the microphone for the site and call. The panel explains how to allow it.
+18. **Phone on the LAN:** a call from `http://<LAN address>:3000` ends with "Calls need a secure (https) connection."
+    Calls need HTTPS anywhere but `localhost`.
 
 Signing out deletes the browser's push subscription on the server and unsubscribes it.
 
