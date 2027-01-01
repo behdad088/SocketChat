@@ -10,6 +10,7 @@ public sealed partial class ChatHub
     private enum MessageState
     {
         Saved,
+        Call,
         Pending,
         Missing
     }
@@ -19,7 +20,7 @@ public sealed partial class ChatHub
     {
         var (message, isDown) = await TryLoadMessageAsync(session, messageId, ct);
         if (message is not null)
-            return message.ConversationId == conversationId ? MessageState.Saved : MessageState.Missing;
+            return SavedState(message, conversationId);
 
         bool isPending;
         try
@@ -40,8 +41,13 @@ public sealed partial class ChatHub
         if (isDown)
             throw HubErrors.Of(HubErrors.Unavailable);
 
-        return saved?.ConversationId == conversationId ? MessageState.Saved : MessageState.Missing;
+        return saved is null ? MessageState.Missing : SavedState(saved, conversationId);
     }
+
+    private static MessageState SavedState(MessageDocument message, string conversationId) =>
+        message.ConversationId != conversationId ? MessageState.Missing
+        : message.Kind == MessageKinds.Call ? MessageState.Call
+        : MessageState.Saved;
 
     private async Task<(MessageDocument? Message, bool IsDown)> TryLoadMessageAsync(
         IQuerySession session, string messageId, CancellationToken ct)

@@ -64,6 +64,39 @@ public class SyncTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task Sync_ReturnsNewCallEntriesWithTheirCall()
+    {
+        var (caller, peer, conversationId) = await ChatAsync();
+        var now = DateTimeOffset.UtcNow;
+        var first = await fixture.Seed.MessageAsync(conversationId, peer, createdAt: now.AddMinutes(-10));
+        var entry = await fixture.Seed.CallEntryAsync(conversationId, peer, "declined", createdAt: now.AddMinutes(-8));
+
+        using var body = await SyncOkAsync(caller, Checkpoint(conversationId, first));
+
+        var message = Single(body).GetProperty("new_messages").EnumerateArray()
+            .Single(item => item.GetProperty("id").GetString() == entry);
+        message.GetProperty("kind").GetString().ShouldBe("call");
+        message.GetProperty("call").GetProperty("outcome").GetString().ShouldBe("declined");
+    }
+
+    [Fact]
+    public async Task Sync_ReturnsPendingCallEntriesWithTheirCall()
+    {
+        var (caller, peer, conversationId) = await ChatAsync();
+        var pending = new MessageCreatedEvent(
+            Ulid.NewUlid(DateTimeOffset.UtcNow).ToString(), conversationId, peer, caller, "", null,
+            DateTimeOffset.UtcNow, "call", new CallDetails("call-test", "completed", 61));
+        await Cache.AddAsync(pending);
+
+        using var body = await SyncOkAsync(caller, Checkpoint(conversationId, Ulid.NewUlid().ToString()));
+
+        var item = Single(body).GetProperty("pending_messages").EnumerateArray().Single();
+        item.GetProperty("kind").GetString().ShouldBe("call");
+        item.GetProperty("call").GetProperty("call_id").GetString().ShouldBe("call-test");
+        item.GetProperty("call").GetProperty("duration_seconds").GetInt32().ShouldBe(61);
+    }
+
+    [Fact]
     public async Task Sync_LeavesOutPendingEntriesThatAreAlreadySaved()
     {
         var (caller, peer, conversationId) = await ChatAsync();

@@ -129,6 +129,42 @@ public class GetMessagesTests(ChatApiFixture fixture)
             .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
+    [Fact]
+    public async Task Messages_ReturnsCallEntriesWithTheirCall()
+    {
+        var chat = await ChatAsync();
+        var entry = await fixture.Seed.CallEntryAsync(chat.ConversationId, chat.Peer, "completed", 252);
+
+        using var body = await PageOkAsync(chat.Caller, chat.ConversationId);
+
+        var message = body.RootElement.GetProperty("messages")[0];
+        message.GetProperty("id").GetString().ShouldBe(entry);
+        message.GetProperty("kind").GetString().ShouldBe("call");
+        message.GetProperty("content").GetString().ShouldBe("");
+        var call = message.GetProperty("call");
+        call.GetProperty("call_id").GetString().ShouldBe("call-" + entry);
+        call.GetProperty("outcome").GetString().ShouldBe("completed");
+        call.GetProperty("duration_seconds").GetInt32().ShouldBe(252);
+    }
+
+    [Fact]
+    public async Task Messages_TextMessage_HasKindTextAndNoCall()
+    {
+        var chat = await ChatAsync();
+        await MessagesAsync(chat, 1);
+
+        using var body = await PageOkAsync(chat.Caller, chat.ConversationId);
+
+        var message = body.RootElement.GetProperty("messages")[0];
+        message.GetProperty("kind").GetString().ShouldBe("text");
+        message.TryGetProperty("call", out _).ShouldBeFalse();
+        message.EnumerateObject().Select(property => property.Name).ShouldBe(
+        [
+            "id", "revision_id", "conversation_id", "sender_id", "content", "replied_to", "reactions", "created_at",
+            "updated_at", "is_edited", "is_deleted", "deleted_at", "kind"
+        ], ignoreOrder: true);
+    }
+
     private async Task<(string Caller, string Peer, string ConversationId)> ChatAsync()
     {
         var caller = await fixture.Seed.ProfileAsync();

@@ -19,6 +19,7 @@ public sealed record UserChannelDocument
     public string? LastMessageId { get; init; }
     public DateTimeOffset? LastMessageAt { get; init; }
     public string? LatestMessageBody { get; init; }
+    public CallPreview? LatestCall { get; init; }
     public int TotalUnreadMessages { get; init; }
 
     public int Version { get; init; }

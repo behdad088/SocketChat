@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Chat.Messaging;
 using Chat.Storage.Documents;
 
 namespace Chat.Api.Features;
@@ -15,8 +16,13 @@ public sealed record MessageResponse(
     [property: JsonPropertyName("updated_at")] DateTimeOffset? UpdatedAt,
     [property: JsonPropertyName("is_edited")] bool IsEdited,
     [property: JsonPropertyName("is_deleted")] bool IsDeleted,
-    [property: JsonPropertyName("deleted_at")] DateTimeOffset? DeletedAt)
+    [property: JsonPropertyName("deleted_at")] DateTimeOffset? DeletedAt,
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("call"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    CallResponse? Call)
 {
+    public const string TextKind = "text";
+
     public static MessageResponse From(MessageDocument message) => new(
         message.Id,
         message.RevisionId,
@@ -29,7 +35,21 @@ public sealed record MessageResponse(
         message.UpdatedAt,
         message.IsEdited,
         message.IsDeleted,
-        message.DeletedAt);
+        message.DeletedAt,
+        message.Kind ?? TextKind,
+        CallResponse.From(message.Call));
+}
+
+public sealed record CallResponse(
+    [property: JsonPropertyName("call_id")] string CallId,
+    [property: JsonPropertyName("outcome")] string Outcome,
+    [property: JsonPropertyName("duration_seconds")] int? DurationSeconds)
+{
+    public static CallResponse? From(CallRecord? call) =>
+        call is null ? null : new CallResponse(call.CallId, call.Outcome, call.DurationSeconds);
+
+    public static CallResponse? From(CallDetails? call) =>
+        call is null ? null : new CallResponse(call.CallId, call.Outcome, call.DurationSeconds);
 }
 
 public sealed record ReactionResponse(

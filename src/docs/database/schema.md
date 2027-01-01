@@ -81,10 +81,11 @@ A new message moves an archived channel back to `Active` for both participants, 
 | LastMessageId       | string   | yes        | ULID of the newest message reflected in LastMessageAt and LatestMessageBody (see NOTE below).                            |
 | LastMessageAt       | datetime | yes        | UTC timestamp of the latest message in the conversation, denormalized here for display in the chat list.                 |
 | LatestMessageBody   | string   | yes        | Preview of the latest message: its first 200 characters, never splitting an emoji. Empty when that message is deleted.   |
+| LatestCall          | object   | yes        | `{ CallerId, Outcome, DurationSeconds }` when the latest message is a call entry; null otherwise. The client renders it. |
 | TotalUnreadMessages | int      | no         | The total unread messages since the last read (LastReadMessageId). default is set to 0                                   |
 | Version             | int      | no         | version number, used for optimistic concurrency; no change history is kept for channel documents                         |
 
-NOTE: Read state is tracked with `LastReadMessageId` rather than a per-message status. Marking a conversation as read is a single write to this row, and because message IDs are ULIDs (lexicographically sortable by time), the unread count is simply the number of messages with `Id > LastReadMessageId` sent by the other participant. Deleted messages are not counted. `LastReadMessageId` only moves forward, and it may be the id of a message that is still pending (delivered but not persisted yet); persisting that message later must not count it as unread. The write is checked against `Version`, so a message persisted while the count is being taken makes the write fail, and the caller retries with a fresh count.
+NOTE: Read state is tracked with `LastReadMessageId` rather than a per-message status. Marking a conversation as read is a single write to this row, and because message IDs are ULIDs (lexicographically sortable by time), the unread count is simply the number of messages with `Id > LastReadMessageId` sent by the other participant. Deleted messages are not counted, and call entries count only when their outcome is `missed` or `busy`. `LastReadMessageId` only moves forward, and it may be the id of a message that is still pending (delivered but not persisted yet); persisting that message later must not count it as unread. The write is checked against `Version`, so a message persisted while the count is being taken makes the write fail, and the caller retries with a fresh count.
 
 NOTE: `LastMessageId` is the write high-water mark for the denormalized latest-message fields (`LastMessageAt`, `LatestMessageBody`) and is separate from `LastReadMessageId`, which tracks read state. Competing consumers can persist messages out of order, so a writer only overwrites those fields when its message's ULID is greater than the stored `LastMessageId`. A ULID comparison is exact; comparing `LastMessageAt` timestamps is not, because of clock skew and same-millisecond messages.
 
@@ -135,7 +136,9 @@ This table stores the messages sent in a conversation. The table will be updated
 | RevisionId     | string                                  | yes                    | Added when the message is updated, deleted, example: `01M1NRXF1QFMZG23FM7A0B74T7` |
 | ConversationId | string                                  | no                     | conversation id, example:  `01KX6WMD905AN68KKFWQVDNCHZ`                           |
 | SenderId       | string                                  | no                     | user id of the sender                                                             |
-| Content        | string                                  | no                     | the content of the message                                                        |
+| Content        | string                                  | no                     | the content of the message. Empty for a call entry                                |
+| Kind           | string                                  | yes                    | `call` for a call entry; null for a text message                                  |
+| Call           | object                                  | yes                    | call entries only: `{ CallId, Outcome, DurationSeconds }` (see NOTE below)        |
 | RepliedTo      | string                                  | yes                    | the message id this message responds to. Can be null                              |
 | Reactions      | array of [user reaction](#UserReaction) | yes                    | array of reaction objects: `{ userId, emoji, createdAt }`                         |
 | CreatedAt      | datetime                                | no                     | UTC timestamp                                                                     |
@@ -148,6 +151,8 @@ This table stores the messages sent in a conversation. The table will be updated
 NOTE: Messages are soft-deleted: `IsDeleted` is set to true and `Content` is cleared, so clients can render a "message deleted" placeholder and replies to the message stay resolvable.
 
 NOTE: Only the sender can edit or delete a message. Both first save the current content as a `mt_doc_messageversiondocument` snapshot `{message_id}:{version}`, then increment `Version` and set a new `RevisionId`, minted when the change is written so that it is saved within moments (the catch-up's safety window relies on that). Two writers that loaded the same version collide on that snapshot id, so the second one fails and retries. Deleting a message the recipient hasn't read lowers their `TotalUnreadMessages`.
+
+NOTE: A call entry records one voice call (see the ADR record-calls-as-chat-timeline-entries). `Outcome` is `completed`, `missed`, `declined`, `busy` or `failed`; `DurationSeconds` is set for completed calls. The sender is the caller. Only Chat.API creates call entries, with an id minted when the call ends; they can't be edited, deleted, reacted to or replied to.
 
 NOTE: Read/delivery state is not stored per message; it is derived from `LastReadMessageId` on the user channel document (see User Channel Document). This avoids rewriting every message document when a user opens a conversation.
 

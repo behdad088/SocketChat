@@ -34,6 +34,8 @@ public class DeleteMessageCommand
         var message = await session.LoadAsync<MessageDocument>(parameters.MessageId, ct);
         if (message is null)
             return new DeleteMessageResult.NotFound();
+        if (message.Kind == MessageKinds.Call)
+            return new DeleteMessageResult.NotAllowed();
         if (message.SenderId != parameters.DeleterId)
             return new DeleteMessageResult.NotAllowed();
         if (message.IsDeleted)

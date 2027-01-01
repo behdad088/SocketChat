@@ -90,7 +90,7 @@ public class UserChannelDocumentTests(PostgresFixture fixture)
         keys.ShouldBe(
         [
             "Id", "ConversationId", "UserId", "PeerUserId", "State", "IsPinned", "IsPrivate", "LastReadMessageId",
-            "LastMessageId", "LastMessageAt", "LatestMessageBody", "TotalUnreadMessages", "Version"
+            "LastMessageId", "LastMessageAt", "LatestMessageBody", "LatestCall", "TotalUnreadMessages", "Version"
         ], ignoreOrder: true);
     }
 

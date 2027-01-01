@@ -142,6 +142,16 @@ public class ReactionTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task SetReaction_OnACallEntry_FailsNotAllowed()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var entryId = await fixture.Seed.CallEntryAsync(chat.ConversationId, chat.Sender, "completed", 10);
+
+        await SetAsync(chat.RecipientConnection, new SetReactionRequest(chat.ConversationId, entryId, "👍"))
+            .ShouldFailWithAsync(HubErrors.NotAllowed);
+    }
+
+    [Fact]
     public async Task RemoveReaction_OnADeletedMessage_FailsDeleted()
     {
         await using var chat = await fixture.ChatAsync();

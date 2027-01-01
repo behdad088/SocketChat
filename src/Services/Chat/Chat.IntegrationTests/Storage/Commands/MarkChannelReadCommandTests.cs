@@ -30,6 +30,21 @@ public class MarkChannelReadCommandTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task MarkRead_RecountsOnlyMissedAndBusyCallEntries()
+    {
+        var chat = await StartAsync();
+        var read = await SendAsync(chat, chat.PeerUserId, minute: 1);
+        await SendAsync(chat, chat.PeerUserId, minute: 2, callOutcome: CallOutcomes.Completed);
+        await SendAsync(chat, chat.PeerUserId, minute: 3, callOutcome: CallOutcomes.Missed);
+        await SendAsync(chat, chat.PeerUserId, minute: 4, callOutcome: CallOutcomes.Declined);
+        await SendAsync(chat, chat.PeerUserId, minute: 5, callOutcome: CallOutcomes.Busy);
+
+        await MarkReadAsync(chat, read);
+
+        (await LoadAsync(chat.UserId, chat.PeerUserId)).TotalUnreadMessages.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task MarkRead_DoesNotCountDeletedMessages()
     {
         var chat = await StartAsync();
@@ -156,7 +171,8 @@ public class MarkChannelReadCommandTests(PostgresFixture fixture)
     // Persists a message at Start + minute. With countAsUnread it also bumps the reader's unread count,
     // the way persisting a message will.
     private async Task<string> SendAsync(
-        Chat chat, string senderId, int minute, bool isDeleted = false, bool countAsUnread = false)
+        Chat chat, string senderId, int minute, bool isDeleted = false, bool countAsUnread = false,
+        string? callOutcome = null)
     {
         var createdAt = Start.AddMinutes(minute);
         var messageId = Ulid.NewUlid(createdAt).ToString();
@@ -166,7 +182,9 @@ public class MarkChannelReadCommandTests(PostgresFixture fixture)
             Id = messageId,
             ConversationId = chat.ConversationId,
             SenderId = senderId,
-            Content = isDeleted ? string.Empty : "test",
+            Content = isDeleted || callOutcome is not null ? string.Empty : "test",
+            Kind = callOutcome is null ? null : MessageKinds.Call,
+            Call = callOutcome is null ? null : new CallRecord { CallId = "call-" + minute, Outcome = callOutcome },
             CreatedAt = createdAt,
             IsDeleted = isDeleted,
             DeletedAt = isDeleted ? createdAt : null

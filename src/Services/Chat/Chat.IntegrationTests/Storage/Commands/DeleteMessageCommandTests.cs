@@ -214,6 +214,19 @@ public class DeleteMessageCommandTests(PostgresFixture fixture)
         result.ShouldBeOfType<DeleteMessageResult.Ignored>();
     }
 
+    [Fact]
+    public async Task Delete_CallEntry_IsNotAllowed()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var messageId = MessageIdAt(1);
+        await fixture.PersistCallAsync(chat, chat.UserId, messageId, CallOutcomes.Missed);
+
+        var result = await DeleteAsync(messageId, chat.UserId);
+
+        result.ShouldBeOfType<DeleteMessageResult.NotAllowed>();
+        (await fixture.LoadAsync<MessageDocument>(messageId))!.IsDeleted.ShouldBeFalse();
+    }
+
     private async Task<DeleteMessageResult> DeleteAsync(
         string messageId, string deleterId, DateTimeOffset? deletedAt = null)
     {

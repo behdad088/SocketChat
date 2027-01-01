@@ -217,4 +217,103 @@ public class PersistMessageCommandTests(PostgresFixture fixture)
         userChannel.TotalUnreadMessages.ShouldBe(10);
         peerChannel.TotalUnreadMessages.ShouldBe(10);
     }
+
+    [Fact]
+    public async Task Persist_CallEntry_StoresTheKindAndCall()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var messageId = MessageIdAt(1);
+
+        var result = await fixture.PersistCallAsync(chat, chat.UserId, messageId, CallOutcomes.Completed, 252);
+
+        result.ShouldBeOfType<PersistMessageResult.Persisted>();
+        var message = (await fixture.LoadAsync<MessageDocument>(messageId))!;
+        message.Kind.ShouldBe(MessageKinds.Call);
+        message.Content.ShouldBe("");
+        message.Call.ShouldBe(new CallRecord
+        {
+            CallId = "call-" + messageId, Outcome = CallOutcomes.Completed, DurationSeconds = 252
+        });
+    }
+
+    [Fact]
+    public async Task Persist_CallEntry_SetsTheLatestCallOnBothChannels()
+    {
+        var chat = await fixture.StartConversationAsync();
+
+        await fixture.PersistCallAsync(chat, chat.UserId, MessageIdAt(1), CallOutcomes.Missed);
+
+        var expected = new CallPreview { CallerId = chat.UserId, Outcome = CallOutcomes.Missed, DurationSeconds = null };
+        foreach (var channel in new[]
+                 {
+                     await fixture.LoadChannelAsync(chat.UserId, chat.PeerUserId),
+                     await fixture.LoadChannelAsync(chat.PeerUserId, chat.UserId)
+                 })
+        {
+            channel.LatestCall.ShouldBe(expected);
+            channel.LatestMessageBody.ShouldBe("");
+        }
+    }
+
+    [Theory]
+    [InlineData(CallOutcomes.Missed, 1)]
+    [InlineData(CallOutcomes.Busy, 1)]
+    [InlineData(CallOutcomes.Completed, 0)]
+    [InlineData(CallOutcomes.Declined, 0)]
+    [InlineData(CallOutcomes.Failed, 0)]
+    public async Task Persist_CallEntry_CountsUnreadOnlyWhenMissedOrBusy(string outcome, int unread)
+    {
+        var chat = await fixture.StartConversationAsync();
+
+        await fixture.PersistCallAsync(chat, chat.UserId, MessageIdAt(1), outcome);
+
+        (await fixture.LoadChannelAsync(chat.PeerUserId, chat.UserId)).TotalUnreadMessages.ShouldBe(unread);
+        (await fixture.LoadChannelAsync(chat.UserId, chat.PeerUserId)).TotalUnreadMessages.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Persist_TextAfterACall_ClearsTheLatestCall()
+    {
+        var chat = await fixture.StartConversationAsync();
+        await fixture.PersistCallAsync(chat, chat.UserId, MessageIdAt(1), CallOutcomes.Missed);
+
+        await fixture.PersistAsync(chat, chat.PeerUserId, MessageIdAt(2));
+
+        foreach (var channel in new[]
+                 {
+                     await fixture.LoadChannelAsync(chat.UserId, chat.PeerUserId),
+                     await fixture.LoadChannelAsync(chat.PeerUserId, chat.UserId)
+                 })
+        {
+            channel.LatestCall.ShouldBeNull();
+            channel.LatestMessageBody.ShouldBe("test");
+        }
+    }
+
+    [Fact]
+    public async Task Persist_OlderCallAfterANewerText_KeepsTheTextPreview()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var olderCall = MessageIdAt(1);
+        await fixture.PersistAsync(chat, chat.PeerUserId, MessageIdAt(2));
+
+        await fixture.PersistCallAsync(chat, chat.UserId, olderCall, CallOutcomes.Missed);
+
+        var channel = await fixture.LoadChannelAsync(chat.UserId, chat.PeerUserId);
+        channel.LatestCall.ShouldBeNull();
+        channel.LatestMessageBody.ShouldBe("test");
+    }
+
+    [Fact]
+    public async Task Persist_TextMessage_LeavesKindNull()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var messageId = MessageIdAt(1);
+
+        await fixture.PersistAsync(chat, chat.UserId, messageId);
+
+        var message = (await fixture.LoadAsync<MessageDocument>(messageId))!;
+        message.Kind.ShouldBeNull();
+        message.Call.ShouldBeNull();
+    }
 }

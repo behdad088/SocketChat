@@ -24,6 +24,7 @@ public sealed class MessageNotifier(
     ILogger<MessageNotifier> logger)
 {
     public const int PreviewLength = 100;
+    public const string MissedCallPreview = "📞 Missed voice call";
 
     private static readonly TimeSpan Ttl = TimeSpan.FromDays(1);
 
@@ -59,6 +60,8 @@ public sealed class MessageNotifier(
         var message = await session.LoadAsync<MessageDocument>(@event.MessageId, ct);
         if (message is null || message.IsDeleted)
             return;
+        if (message.Kind == MessageKinds.Call && !CallOutcomes.CountsAsUnread(message.Call!.Outcome))
+            return;
 
         var profile = (await getProfiles(session, new GetProfilesParameters([@event.SenderId]), ct)).SingleOrDefault();
         var payload = JsonSerializer.Serialize(new PushPayload(
@@ -67,7 +70,9 @@ public sealed class MessageNotifier(
             @event.MessageId,
             @event.SenderId,
             profile is null ? ProfileNames.DeletedUser : ProfileNames.DisplayName(profile),
-            message.Content.Length <= PreviewLength ? message.Content : message.Content[..PreviewLength]));
+            message.Kind == MessageKinds.Call ? MissedCallPreview
+            : message.Content.Length <= PreviewLength ? message.Content
+            : message.Content[..PreviewLength]));
         var pushOptions = new PushMessageOptions(Ttl, "high", @event.ConversationId);
 
         await Task.WhenAll(subscriptions.Select(subscription =>

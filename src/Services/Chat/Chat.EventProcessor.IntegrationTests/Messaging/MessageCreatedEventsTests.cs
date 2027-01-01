@@ -24,7 +24,17 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
         ["empty message id"] = (CreatedType, message => message with { MessageId = "" }),
         ["empty recipient id"] = (CreatedType, message => message with { RecipientId = "" }),
         ["empty content"] = (CreatedType, message => message with { Content = "" }),
-        ["content with a NUL character"] = (CreatedType, message => message with { Content = "te\0st" })
+        ["content with a NUL character"] = (CreatedType, message => message with { Content = "te\0st" }),
+        ["call without details"] = (CreatedType, message => message with { Content = "", Kind = "call" }),
+        ["text with call details"] = (CreatedType, message => message with { Call = CallData.Missed() }),
+        ["call with content"] = (CreatedType, message => message.AsCall() with { Content = "test" }),
+        ["call with an unknown outcome"] =
+            (CreatedType, message => message.AsCall() with { Call = CallData.Missed() with { Outcome = "answered" } }),
+        ["call with a negative duration"] =
+            (CreatedType, message => message.AsCall() with { Call = CallData.Missed() with { DurationSeconds = -1 } }),
+        ["call replying to a message"] =
+            (CreatedType, message => message.AsCall() with { RepliedTo = Ulid.NewUlid().ToString() }),
+        ["unknown kind"] = (CreatedType, message => message with { Kind = "video" })
     };
 
     public static IEnumerable<object[]> InvalidEventNames => InvalidEvents.Keys.Select(name => new object[] { name });
@@ -53,6 +63,22 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
         saved.ShouldNotBeNull();
         saved.Content.ShouldBe("test");
         saved.CreatedAt.ShouldBe(message.CreatedAt);
+    }
+
+    [Fact]
+    public async Task CallCreated_IsSavedWithItsCallAndPublishesPersisted()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId).AsCall();
+
+        await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        (await ReadStatusAsync(processed)).ShouldBe(("persisted", message.MessageId));
+        var saved = (await fixture.LoadMessageAsync(message.MessageId)).ShouldNotBeNull();
+        saved.Kind.ShouldBe(MessageKinds.Call);
+        saved.Content.ShouldBe("");
+        saved.Call.ShouldBe(new CallRecord { CallId = message.Call!.CallId, Outcome = "missed", DurationSeconds = null });
     }
 
     [Fact]
@@ -271,13 +297,25 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
         [property: JsonPropertyName("recipient_id")] string RecipientId,
         [property: JsonPropertyName("content")] string Content,
         [property: JsonPropertyName("replied_to")] string? RepliedTo,
-        [property: JsonPropertyName("created_at")] DateTimeOffset CreatedAt)
+        [property: JsonPropertyName("created_at")] DateTimeOffset CreatedAt,
+        [property: JsonPropertyName("kind")] string? Kind = null,
+        [property: JsonPropertyName("call")] CallData? Call = null)
     {
+        public MessageData AsCall() => this with { Content = "", Kind = "call", Call = CallData.Missed() };
+
         public static MessageData New(string conversationId, string senderId, string recipientId)
         {
             var now = DateTimeOffset.UtcNow;
             var at = new DateTimeOffset(now.UtcTicks - now.UtcTicks % TimeSpan.TicksPerMillisecond, TimeSpan.Zero);
             return new MessageData(Ulid.NewUlid(at).ToString(), conversationId, senderId, recipientId, "test", null, at);
         }
+    }
+
+    public sealed record CallData(
+        [property: JsonPropertyName("call_id")] string CallId,
+        [property: JsonPropertyName("outcome")] string Outcome,
+        [property: JsonPropertyName("duration_seconds")] int? DurationSeconds)
+    {
+        public static CallData Missed() => new(Ulid.NewUlid().ToString(), "missed", null);
     }
 }

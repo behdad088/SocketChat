@@ -32,9 +32,16 @@ public sealed partial class ChatHub
         // A resend's reply was checked when its correlation id was reserved; the target may have left the cache since.
         if (reserved is null)
         {
-            if (request.RepliedTo is not null &&
-                await FindMessageAsync(session, request.ConversationId, request.RepliedTo, ct) == MessageState.Missing)
-                throw HubErrors.Of(HubErrors.Invalid);
+            if (request.RepliedTo is not null)
+            {
+                switch (await FindMessageAsync(session, request.ConversationId, request.RepliedTo, ct))
+                {
+                    case MessageState.Missing:
+                        throw HubErrors.Of(HubErrors.Invalid);
+                    case MessageState.Call:
+                        throw HubErrors.Of(HubErrors.NotAllowed);
+                }
+            }
 
             await TakeOrThrowAsync(RateLimitedAction.Send);
         }

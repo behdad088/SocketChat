@@ -33,6 +33,8 @@ public class SetReactionCommand
         var message = await session.LoadAsync<MessageDocument>(parameters.MessageId, ct);
         if (message is null)
             return new SetReactionResult.NotFound();
+        if (message.Kind == MessageKinds.Call)
+            return new SetReactionResult.NotAllowed();
         if (message.IsDeleted)
             return new SetReactionResult.Deleted();
 

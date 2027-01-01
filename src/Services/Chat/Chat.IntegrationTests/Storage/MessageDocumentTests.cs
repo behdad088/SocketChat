@@ -83,7 +83,7 @@ public class MessageDocumentTests(PostgresFixture fixture)
 
         keys.ShouldBe(
         [
-            "Id", "RevisionId", "ConversationId", "SenderId", "Content", "RepliedTo", "Reactions",
+            "Id", "RevisionId", "ConversationId", "SenderId", "Content", "Kind", "Call", "RepliedTo", "Reactions",
             "CreatedAt", "UpdatedAt", "IsEdited", "IsDeleted", "DeletedAt", "Version"
         ], ignoreOrder: true);
         reactionKeys.ShouldBe(["UserId", "Emoji", "CreatedAt"], ignoreOrder: true);
