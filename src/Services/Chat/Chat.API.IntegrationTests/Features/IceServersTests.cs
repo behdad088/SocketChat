@@ -5,6 +5,10 @@ using System.Text.Json;
 using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Authentication;
 using Chat.Api.Calls;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
@@ -95,6 +99,46 @@ public class IceServersTests(ChatApiFixture fixture)
 
         issued.ShouldNotBeNull();
         issued.ExpiresAt.ShouldBe(new DateTimeOffset(2027, 1, 1, 1, 0, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task Get_WhenTurnIsNotConfigured_Returns404AndWarnsAtStartup()
+    {
+        var logs = new CapturedLogs();
+        await using var host = fixture.CreateHost().WithWebHostBuilder(builder => builder
+            .UseSetting("Turn:Secret", "")
+            .ConfigureTestServices(services => services.AddSingleton<ILoggerFactory>(new LoggerFactory([logs]))));
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", TestTokens.Create(await fixture.Seed.ProfileAsync()));
+
+        using var response = await client.GetAsync(Path);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        logs.Messages.ShouldContain("TURN is not configured: voice calls are off");
+    }
+
+    [Fact]
+    public async Task Startup_WithANonPositiveCredentialTtl_Fails()
+    {
+        await using var host = fixture.CreateHost()
+            .WithWebHostBuilder(builder => builder.UseSetting("Turn:CredentialTtl", "00:00:00"));
+
+        var exception = Should.Throw<Exception>(() => host.CreateClient());
+
+        exception.ToString().ShouldContain("Turn:CredentialTtl must be positive.");
+    }
+
+    [Fact]
+    public void Issue_MatchesAKnownVector()
+    {
+        // 2027-01-01T00:00:00Z is 1798761600; base64(HMAC-SHA1("test-turn-secret", "1798761600:test")), computed outside .NET.
+        var time = new FakeTimeProvider(new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var options = new TurnOptions { Secret = TestTurn.Secret, TurnUrls = [TestTurn.TurnUrl], CredentialTtl = TimeSpan.Zero };
+
+        var turn = new TurnCredentials(Options.Create(options), time).Issue("test")!.Servers.Single();
+
+        turn.Username.ShouldBe("1798761600:test");
+        turn.Credential.ShouldBe("sZBBvmLej62kTU38UvFbkD3Ew94=");
     }
 
     private async Task<JsonDocument> GetOkAsync(string caller)
