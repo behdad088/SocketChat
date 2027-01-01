@@ -47,11 +47,14 @@ import { quotedLoaded } from './reducers/quotes.ts'
 import { expireOldSends, settingsUpdated, synced } from './reducers/sync.ts'
 import { peerTypingChanged, peerTypingCleared } from './reducers/typing.ts'
 import { selectReadTarget } from './selectors.ts'
+import { compareIds } from '../ulid.ts'
 
 export interface PreferencesChange {
   state?: ChannelState
   isPinned?: boolean
 }
+
+export type FindResult = 'found' | 'missing' | 'failed' | 'cancelled'
 
 export type StartChatResult =
   | { outcome: 'started'; conversationId: string }
@@ -78,7 +81,8 @@ export interface ChatActions {
   applySync(response: SyncResponse): string[]
   expireSends(now: number): void
   updateReadReceipts(enabled: boolean): Promise<void>
-  loadHistory(conversationId: string, older: boolean): Promise<void>
+  loadHistory(conversationId: string, older: boolean, limit?: number): Promise<void>
+  findMessage(conversationId: string, messageId: string, signal: AbortSignal): Promise<FindResult>
   loadQuoted(messageId: string): Promise<void>
   send(conversationId: string, content: string, repliedTo?: string | null): Promise<void>
   retry(correlationId: string): Promise<void>
@@ -129,10 +133,11 @@ async function refusedAs429<T>(call: () => Promise<T>): Promise<T | typeof TOO_M
 // nothing in the next session, even when the same user signs in again.
 let session = 0
 const listsInFlight = new Set<string>()
-const historyInFlight = new Set<string>()
+const historyInFlight = new Map<string, Promise<void>>()
 const readInFlight = new Map<string, string>()
 const quotesInFlight = new Set<string>()
 const inFlightKey = (started: number, key: string) => `${started}:${key}`
+const FIND_PAGE_SIZE = 100
 
 // Every action is a pure reducer from ./reducers applied to the current data. Async actions drop their result
 // when the session changed while they waited.
@@ -244,18 +249,44 @@ export const useChatStore = create<ChatStore>()((set, get) => {
       return true
     },
 
-    async loadHistory(conversationId, older) {
+    loadHistory(conversationId, older, limit) {
       const started = session
       const before = older ? (get().messages[conversationId]?.nextBefore ?? null) : null
       const key = inFlightKey(started, conversationId)
-      if ((older && !before) || historyInFlight.has(key)) return
+      const pending = historyInFlight.get(key)
+      if (pending) return pending
+      if (older && !before) return Promise.resolve()
 
-      historyInFlight.add(key)
-      try {
-        const page = await api.getMessages(conversationId, before)
-        if (sameSession(started)) set((store) => historyLoaded(store, conversationId, page, !older))
-      } finally {
-        historyInFlight.delete(key)
+      const load = (async () => {
+        try {
+          const page = await api.getMessages(conversationId, before, limit)
+          if (sameSession(started)) set((store) => historyLoaded(store, conversationId, page, !older))
+        } finally {
+          historyInFlight.delete(key)
+        }
+      })()
+      historyInFlight.set(key, load)
+      return load
+    },
+
+    async findMessage(conversationId, messageId, signal) {
+      const started = session
+      const quoted = get().quoted[messageId]
+      if (quoted === 'missing' || (typeof quoted === 'object' && quoted.conversationId !== conversationId)) {
+        return 'missing'
+      }
+      for (;;) {
+        const conversation = get().messages[conversationId]
+        if (conversation?.byId[messageId]) return 'found'
+        // Sync can hold messages older than the paged run, so only the cursor marks where loaded history ends.
+        const before = conversation?.nextBefore
+        if (!before || compareIds(messageId, before) > 0) return 'missing'
+        try {
+          await get().loadHistory(conversationId, true, FIND_PAGE_SIZE)
+        } catch {
+          return 'failed'
+        }
+        if (signal.aborted || !sameSession(started)) return 'cancelled'
       }
     },
 

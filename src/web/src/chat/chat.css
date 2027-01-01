@@ -493,6 +493,26 @@
   font-weight: 700;
 }
 
+.chat-bubble-row--highlight .chat-bubble {
+  outline: 2px solid var(--chat-accent);
+  outline-offset: 2px;
+  transition: outline-color 0.3s;
+}
+
+.chat-find-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 auto 0.5rem;
+  padding: 0.3rem 0.8rem;
+  width: fit-content;
+  border-radius: 1rem;
+  background: var(--chat-surface);
+  box-shadow: 0 1px 3px light-dark(rgb(91 75 138 / 0.2), rgb(0 0 0 / 0.4));
+  font-size: 0.85rem;
+  color: var(--chat-muted);
+}
+
 .chat-bubble-failure {
   margin: 0.15rem 0.25rem 0;
   font-size: 0.75rem;

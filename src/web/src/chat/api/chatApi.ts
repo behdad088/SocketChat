@@ -61,8 +61,9 @@ export const chatApi = {
     return orNullOn404(request(`/messages/${encodeURIComponent(messageId)}`))
   },
 
-  getMessages(conversationId: string, before: string | null): Promise<MessagePage> {
-    return request(`/conversations/${encodeURIComponent(conversationId)}/messages${query({ before })}`)
+  getMessages(conversationId: string, before: string | null, limit?: number): Promise<MessagePage> {
+    const params = { before, limit: limit === undefined ? null : String(limit) }
+    return request(`/conversations/${encodeURIComponent(conversationId)}/messages${query(params)}`)
   },
 
   async startConversation(recipientId: string): Promise<string> {

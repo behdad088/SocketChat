@@ -10,6 +10,7 @@ import MessageBubble from './MessageBubble.tsx'
 // How close to an edge, in pixels, still counts as being at it.
 const EDGE_PX = 48
 const TOAST_MS = 4000
+const HIGHLIGHT_MS = 1500
 
 interface MessageListProps {
   conversationId: string
@@ -23,6 +24,7 @@ function MessageList({ conversationId, onReply = () => {} }: MessageListProps) {
   const hasOlder = useChatStore((store) => store.messages[conversationId]?.nextBefore != null)
   const loadHistory = useChatStore((store) => store.loadHistory)
   const retry = useChatStore((store) => store.retry)
+  const findMessage = useChatStore((store) => store.findMessage)
 
   const scroller = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
@@ -30,6 +32,17 @@ function MessageList({ conversationId, onReply = () => {} }: MessageListProps) {
   const [atBottom, setAtBottom] = useState(true)
   const [olderFailed, setOlderFailed] = useState(false)
   const [toast, setToast] = useState<{ text: string; at: number } | null>(null)
+  const jump = useRef<AbortController | null>(null)
+  const [finding, setFinding] = useState(false)
+  const [highlight, setHighlight] = useState<{ id: string; at: number } | null>(null)
+
+  useEffect(() => () => jump.current?.abort(), [])
+
+  useEffect(() => {
+    if (!highlight) return
+    const timer = window.setTimeout(() => setHighlight(null), HIGHLIGHT_MS)
+    return () => window.clearTimeout(timer)
+  }, [highlight])
 
   useEffect(() => {
     if (!toast) return
@@ -42,6 +55,26 @@ function MessageList({ conversationId, onReply = () => {} }: MessageListProps) {
   const loadOlder = () => {
     setOlderFailed(false)
     loadHistory(conversationId, true).catch(() => setOlderFailed(true))
+  }
+
+  const cancelJump = () => {
+    jump.current?.abort()
+    jump.current = null
+    setFinding(false)
+  }
+
+  const jumpTo = async (messageId: string) => {
+    cancelJump()
+    const controller = new AbortController()
+    jump.current = controller
+    if (!useChatStore.getState().messages[conversationId]?.byId[messageId]) setFinding(true)
+    const result = await findMessage(conversationId, messageId, controller.signal)
+    if (controller.signal.aborted) return
+    jump.current = null
+    setFinding(false)
+    if (result === 'found') setHighlight({ id: messageId, at: Date.now() })
+    else if (result === 'missing') setToast({ text: "Original message isn't available", at: Date.now() })
+    else if (result === 'failed') setToast({ text: "Couldn't load the original message", at: Date.now() })
   }
 
   const onScroll = () => {
@@ -68,6 +101,12 @@ function MessageList({ conversationId, onReply = () => {} }: MessageListProps) {
     previous.current = next
   }, [messages, me])
 
+  // Runs after the effect above, so a page the jump loaded keeps the reader's place before the row is scrolled to.
+  useLayoutEffect(() => {
+    if (!highlight) return
+    scroller.current?.querySelector(`[data-message-id="${highlight.id}"]`)?.scrollIntoView({ block: 'center' })
+  }, [highlight])
+
   return (
     <div className="chat-messages" ref={scroller} onScroll={onScroll}>
       {olderFailed && (
@@ -75,6 +114,14 @@ function MessageList({ conversationId, onReply = () => {} }: MessageListProps) {
           Couldn't load older messages.{' '}
           <button type="button" className="chat-link-button" onClick={loadOlder}>
             Retry
+          </button>
+        </p>
+      )}
+      {finding && (
+        <p className="chat-find-bar" role="status">
+          Finding message…{' '}
+          <button type="button" className="chat-link-button" onClick={cancelJump}>
+            Cancel
           </button>
         </p>
       )}
@@ -87,7 +134,9 @@ function MessageList({ conversationId, onReply = () => {} }: MessageListProps) {
             tick={selectTick(message, channel)}
             onRetry={(correlationId) => void retry(correlationId)}
             onReply={onReply}
+            onJump={(messageId) => void jumpTo(messageId)}
             onError={(text) => setToast({ text, at: Date.now() })}
+            highlighted={highlight?.id === message.id}
           />
         ))}
       </ol>

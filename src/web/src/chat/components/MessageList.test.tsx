@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ChatApiError, chatApi } from '../api/chatApi.ts'
 import type { ChatHub } from '../api/hubClient.ts'
 import { emptyChatData } from '../model.ts'
-import { setChatHub } from '../store/chatStore.ts'
+import { setChatApi, setChatHub } from '../store/chatStore.ts'
 import { channelLoaded } from '../store/reducers/channels.ts'
 import { historyLoaded } from '../store/reducers/messages.ts'
 import { sendFailed, sendStarted } from '../store/reducers/outbox.ts'
@@ -113,5 +114,143 @@ describe('MessageList', () => {
 
     expect(screen.getByRole('heading', { name: 'Deleted user' })).toBeDefined()
     expect((screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).disabled).toBe(true)
+  })
+})
+
+describe('jumping to a replied message', () => {
+  const scrolled: Element[] = []
+
+  function seedReplyTo(target: number) {
+    const withChannel = channelLoaded({ ...emptyChatData, me: 'me' }, channelDto({ conversation_id: 'C1' }))
+    const state = historyLoaded(
+      withChannel,
+      'C1',
+      {
+        messages: [
+          messageDto(300, { content: 'Close original' }),
+          messageDto(301, { sender_id: 'me', content: 'The reply', replied_to: messageId(target) }),
+        ],
+        next_before: messageId(300),
+      },
+      true,
+    )
+    seedChat({ channels: state.channels, messages: state.messages })
+  }
+
+  function page(numbers: number[], nextBefore: string | null) {
+    return { messages: numbers.map((n) => messageDto(n)), next_before: nextBefore }
+  }
+
+  function stubApi(getMessages: typeof chatApi.getMessages) {
+    setChatApi({ ...chatApi, getMessages, getMessage: vi.fn().mockResolvedValue(messageDto(50)) })
+  }
+
+  function pendingPage() {
+    let resolve!: (value: ReturnType<typeof page>) => void
+    const promise = new Promise<ReturnType<typeof page>>((done) => (resolve = done))
+    return { promise, resolve }
+  }
+
+  const row = (n: number) => document.querySelector(`[data-message-id="${messageId(n)}"]`)
+  const jump = () => fireEvent.click(screen.getByRole('button', { name: 'Go to replied message' }))
+
+  beforeEach(() => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    scrolled.length = 0
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+      scrolled.push(this)
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    setChatApi(chatApi)
+  })
+
+  it('clicking a quote of a loaded message scrolls to it and highlights it', async () => {
+    vi.useFakeTimers()
+    stubApi(vi.fn())
+    seedReplyTo(300)
+    render(<MessageList conversationId="C1" />)
+
+    await act(async () => jump())
+
+    expect(scrolled).toEqual([row(300)])
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
+    expect(row(300)?.classList.contains('chat-bubble-row--highlight')).toBe(true)
+    act(() => vi.advanceTimersByTime(1500))
+    expect(row(300)?.classList.contains('chat-bubble-row--highlight')).toBe(false)
+  })
+
+  it('shows Finding message… while paging and scrolls when found', async () => {
+    const pending = pendingPage()
+    stubApi(vi.fn().mockReturnValueOnce(pending.promise))
+    seedReplyTo(50)
+    render(<MessageList conversationId="C1" />)
+    await screen.findByText('Message 50')
+
+    jump()
+    expect(await screen.findByText('Finding message…')).toBeDefined()
+    await act(async () => pending.resolve(page([50], messageId(50))))
+
+    expect(scrolled).toEqual([row(50)])
+    expect(screen.queryByText('Finding message…')).toBeNull()
+  })
+
+  it('Cancel stops the jump', async () => {
+    const pending = pendingPage()
+    const getMessages = vi.fn().mockReturnValueOnce(pending.promise)
+    stubApi(getMessages)
+    seedReplyTo(50)
+    render(<MessageList conversationId="C1" />)
+    await screen.findByText('Message 50')
+
+    jump()
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await act(async () => pending.resolve(page([250], messageId(250))))
+
+    expect(getMessages).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Finding message…')).toBeNull()
+    expect(scrolled).toEqual([])
+  })
+
+  it('unmounting stops the jump', async () => {
+    const pending = pendingPage()
+    const getMessages = vi.fn().mockReturnValueOnce(pending.promise)
+    stubApi(getMessages)
+    seedReplyTo(50)
+    const { unmount } = render(<MessageList conversationId="C1" />)
+    await screen.findByText('Message 50')
+
+    jump()
+    unmount()
+    await act(async () => pending.resolve(page([250], messageId(250))))
+
+    expect(getMessages).toHaveBeenCalledTimes(1)
+  })
+
+  it('toasts when the original is not in the history', async () => {
+    stubApi(vi.fn().mockResolvedValue(page([250], null)))
+    seedReplyTo(50)
+    render(<MessageList conversationId="C1" />)
+    await screen.findByText('Message 50')
+
+    jump()
+
+    expect((await screen.findByRole('alert')).textContent).toBe("Original message isn't available")
+    expect(scrolled).toEqual([])
+  })
+
+  it('toasts when a page fails', async () => {
+    stubApi(vi.fn().mockRejectedValue(new ChatApiError(429)))
+    seedReplyTo(50)
+    render(<MessageList conversationId="C1" />)
+    await screen.findByText('Message 50')
+
+    jump()
+
+    expect((await screen.findByRole('alert')).textContent).toBe("Couldn't load the original message")
   })
 })

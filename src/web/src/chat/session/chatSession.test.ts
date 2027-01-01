@@ -320,7 +320,7 @@ describe('catching up after a reconnect', () => {
 
     hub.emit('reconnected')
 
-    await vi.waitFor(() => expect(api.getMessages).toHaveBeenCalledWith('C1', null))
+    await vi.waitFor(() => expect(api.getMessages).toHaveBeenCalledWith('C1', null, undefined))
     await vi.waitFor(() => expect(api.listChannels).toHaveBeenCalledTimes(2))
   })
 

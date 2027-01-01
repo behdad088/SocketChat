@@ -22,7 +22,7 @@ describe('MessageBubble', () => {
   afterEach(cleanup)
 
   it('an own failed message without a correlation id shows Not sent and no Retry', () => {
-    render(<MessageBubble message={failed} own tick="failed" onRetry={vi.fn()} onReply={vi.fn()} onError={vi.fn()} />)
+    render(<MessageBubble message={failed} own tick="failed" onRetry={vi.fn()} onReply={vi.fn()} onJump={vi.fn()} onError={vi.fn()} highlighted={false} />)
 
     expect(screen.getByText('Not sent')).toBeDefined()
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
@@ -36,7 +36,9 @@ describe('MessageBubble', () => {
         tick="failed"
         onRetry={vi.fn()}
         onReply={vi.fn()}
+        onJump={vi.fn()}
         onError={vi.fn()}
+        highlighted={false}
       />,
     )
 
