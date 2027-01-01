@@ -152,6 +152,8 @@ public class PerCallerRateLimitTests(IdentityApiSpecification specification) : I
         using var response = await client.PostAsync("/connect/token", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        response.Headers.CacheControl.ShouldNotBeNull().NoStore.ShouldBeTrue();
+        response.Headers.Pragma.ToString().ShouldBe("no-cache");
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         body.GetProperty("error").GetString().ShouldBe("invalid_request");
     }
