@@ -1,5 +1,5 @@
 import { loadEnv } from 'vite'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
@@ -33,6 +33,8 @@ export default defineConfig(({ mode }) => {
     },
     test: {
       environment: 'jsdom',
+      // Playwright's tests in e2e/ run against the Docker stack with `npm run e2e`.
+      exclude: [...configDefaults.exclude, 'e2e/**'],
       // Node 25's built-in localStorage has no methods without --localstorage-file and hides jsdom's.
       execArgv: ['--no-experimental-webstorage'],
     },
