@@ -68,7 +68,7 @@
     image: coturn/coturn:4.7.0
     networks:
       backend:
-        ipv4_address: 172.28.0.11 # its own relay address, which the local settings allow as a peer
+        ipv4_address: 172.28.0.11 # its own relay address, allowed as a peer in coturn/turnserver.conf
 
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:7.17.27
