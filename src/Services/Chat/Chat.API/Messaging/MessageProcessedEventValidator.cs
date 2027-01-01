@@ -10,6 +10,7 @@ public sealed class MessageProcessedEventValidator : AbstractValidator<MessagePr
         RuleFor(e => e.MessageId).NotEmpty();
         RuleFor(e => e.ConversationId).NotEmpty();
         RuleFor(e => e.SenderId).NotEmpty();
+        RuleFor(e => e.ProcessedAt).NotEqual(default(DateTimeOffset));
         RuleFor(e => e.Status)
             .Must(status => status is MessageProcessedStatus.Persisted or MessageProcessedStatus.Rejected
                 or MessageProcessedStatus.Failed)

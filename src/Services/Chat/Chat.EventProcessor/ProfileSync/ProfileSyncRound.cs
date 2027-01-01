@@ -15,7 +15,7 @@ public sealed record ProfileSyncResult(
 
 public sealed class ProfileSyncRound(
     IDocumentStore store,
-    IIdentityUsers identityUsers,
+    IServiceScopeFactory scopes,
     ListProfileVersions listProfileVersions,
     UpsertProfile upsertProfile,
     DeleteUserData deleteUserData,
@@ -36,9 +36,15 @@ public sealed class ProfileSyncRound(
         await using (var session = store.QuerySession())
             chat = (await listProfileVersions(session, ct)).ToDictionary(p => p.Id);
 
-        var identity = await ListIdentityAsync(ct);
+        // A typed HttpClient resolved once would keep its first handler, and with it stale DNS, for the process's life.
+        await using var scope = scopes.CreateAsyncScope();
+        var identityUsers = scope.ServiceProvider.GetRequiredService<IIdentityUsers>();
 
-        var (created, updated, upsertFailures) = await UpsertDriftedAsync(chat, identity, ct);
+        // An incomplete list would make every unlisted profile an erase candidate.
+        if (await ListIdentityAsync(identityUsers, ct) is not { } identity)
+            return new ProfileSyncResult(0, 0, 0, 0, 0, false);
+
+        var (created, updated, upsertFailures) = await UpsertDriftedAsync(identityUsers, chat, identity, ct);
         var diverged = ReportDiverged(chat, identity);
 
         var live = chat.Values.Where(p => !p.IsDeleted).ToList();
@@ -52,7 +58,8 @@ public sealed class ProfileSyncRound(
         return result;
     }
 
-    private async Task<Dictionary<string, int>> ListIdentityAsync(CancellationToken ct)
+    // Null when Identity's paging stops advancing.
+    private async Task<Dictionary<string, int>?> ListIdentityAsync(IIdentityUsers identityUsers, CancellationToken ct)
     {
         var versions = new Dictionary<string, int>();
         string? after = null;
@@ -61,6 +68,12 @@ public sealed class ProfileSyncRound(
             var page = await identityUsers.ListAsync(after, ct);
             foreach (var user in page.Users)
                 versions[user.Id] = user.Version;
+            if (page.Next is not null && page.Next == after)
+            {
+                logger.LogWarning("Profile sync stopped: Identity returned the cursor {Cursor} again", after);
+                return null;
+            }
+
             after = page.Next;
         } while (after is not null);
 
@@ -68,6 +81,7 @@ public sealed class ProfileSyncRound(
     }
 
     private async Task<(int Created, int Updated, int Failed)> UpsertDriftedAsync(
+        IIdentityUsers identityUsers,
         Dictionary<string, ProfileVersion> chat,
         Dictionary<string, int> identity,
         CancellationToken ct)

@@ -24,7 +24,7 @@ public static class ChannelCursor
         }
 
         var parts = decoded.Split('.');
-        if (parts is not [var flag and ("0" or "1"), var lastMessageId] || !ChannelStates.IsUppercaseUlid(lastMessageId))
+        if (parts is not [var flag and ("0" or "1"), var lastMessageId] || !ChatValidation.IsUppercaseUlid(lastMessageId))
             return false;
 
         cursor = new ChatListCursor(flag == "1", lastMessageId);

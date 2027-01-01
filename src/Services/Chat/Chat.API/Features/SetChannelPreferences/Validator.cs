@@ -1,5 +1,4 @@
 using FluentValidation;
-using Shared;
 
 namespace Chat.Api.Features.SetChannelPreferences;
 
@@ -7,7 +6,7 @@ public class Validator : Validator<Request>
 {
     public Validator()
     {
-        RuleFor(x => x.PeerUserId).MustBeValidGuid();
+        RuleFor(x => x.PeerUserId).MustBeCanonicalGuid();
         RuleFor(x => x)
             .Must(x => x.State is not null || x.IsPinned is not null)
             .WithName("body")

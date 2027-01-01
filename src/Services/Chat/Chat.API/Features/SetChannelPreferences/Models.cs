@@ -5,6 +5,7 @@ namespace Chat.Api.Features.SetChannelPreferences;
 public sealed class Request
 {
     [BindFrom("PeerUserId")]
+    [RouteParam]
     public string PeerUserId { get; init; } = null!;
 
     [JsonPropertyName("state")]

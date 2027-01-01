@@ -25,8 +25,8 @@ public static class DependencyInjectionExtensions
 
                 options.Events = new JwtBearerEvents
                 {
-                    // Browsers can't set headers on WebSocket or EventSource requests, so the SignalR
-                    // client sends the token as access_token.
+                    // Browsers can't set headers on WebSocket or EventSource requests, so the SignalR client sends
+                    // the token as access_token. Only /hubs reads it, which keeps tokens out of REST URLs and logs.
                     OnMessageReceived = context =>
                     {
                         if (context.Request.Path.StartsWithSegments("/hubs") &&
