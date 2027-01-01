@@ -17,6 +17,7 @@ public class PushNotificationTests(ChatApiFixture fixture)
 {
     private const string Exchange = "chat.message.processed";
     private const string ProcessedType = "com.socketchat.chat.message.processed";
+    private const string PushQueue = "chat.api.message.processed.push";
 
     private static readonly TimeSpan ReceiveTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan SilenceWindow = TimeSpan.FromSeconds(1);
@@ -136,6 +137,55 @@ public class PushNotificationTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task MessageProcessed_DoesNotWaitForPushes()
+    {
+        // More messages than the MessageProcessed endpoint takes at once: its prefetch is 2 × CPU count unless
+        // set, and at most 32.
+        var count = Math.Max(2 * Environment.ProcessorCount, 32) + 8;
+        var chat = await ChatAsync();
+        var endpoint = await fixture.Seed.PushSubscriptionAsync(chat.Recipient);
+        fixture.Push.Block(endpoint);
+        await using var senderConnection = await fixture.ConnectUserAsync(chat.Sender);
+        var processed = new HashSet<string>();
+        senderConnection.On<MessageProcessedNotification>(nameof(IChatClient.MessageProcessed), notification =>
+        {
+            lock (processed)
+                processed.Add(notification.MessageId);
+        });
+
+        try
+        {
+            var messageIds = new List<string>();
+            for (var index = 0; index < count; index++)
+            {
+                var messageId = await fixture.Seed.MessageAsync(chat.ConversationId, chat.Sender);
+                messageIds.Add(messageId);
+                await PublishAsync(chat with { MessageId = messageId });
+            }
+
+            await WaitUntilAsync(() =>
+            {
+                lock (processed)
+                    return Task.FromResult(messageIds.All(processed.Contains));
+            });
+        }
+        finally
+        {
+            fixture.Push.Release(endpoint);
+        }
+    }
+
+    [Fact]
+    public async Task InvalidMessageProcessed_OnThePushQueue_IsDeadLetteredWithoutRetries()
+    {
+        var cloudEventId = await fixture.Broker.PublishAsync(Exchange, ProcessedType, data: null);
+
+        var headers = await fixture.Broker.WaitForErrorQueueAsync(PushQueue, cloudEventId);
+        headers.ShouldNotBeNull().ShouldNotContainKey(ChatEventBroker.RetryCountHeader);
+        (await fixture.Broker.HasMessageTtlAsync($"{PushQueue}_error", TimeSpan.FromDays(7))).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Persisted_WithAPreviewOver100Characters_IsCut()
     {
         var content = new string('a', 100) + new string('b', 50);
@@ -199,7 +249,8 @@ public class PushNotificationTests(ChatApiFixture fixture)
     private Task PublishAsync(Chat chat, string status = MessageProcessedStatus.Persisted, string? reason = null) =>
         fixture.Broker.PublishAsync(Exchange, ProcessedType, Event(chat, status, reason));
 
-    // Push is sent after MessageProcessed reaches SignalR, so this marks the point the consumer has got to.
+    // MessageProcessed reaching SignalR shows the event went out; push runs from its own queue, so a test that expects
+    // no push waits a silence window after this.
     private async Task PublishAndWaitAsync(
         Chat chat, string status = MessageProcessedStatus.Persisted, string? reason = null)
     {

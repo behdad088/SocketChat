@@ -24,6 +24,7 @@ public static class DependencyInjectionExtensions
         services.AddMassTransit(x =>
         {
             x.AddConsumer<MessageProcessedConsumer>();
+            x.AddConsumer<MessagePushConsumer>();
 
             x.UsingRabbitMq((context, cfg) =>
             {
@@ -42,20 +43,28 @@ public static class DependencyInjectionExtensions
 
                 // Every Chat.API instance consumes from this one queue; SignalR's backplane reaches clients
                 // connected to the other instances.
-                cfg.ReceiveEndpoint(MessageProcessedQueue, endpoint =>
-                {
-                    endpoint.ConfigureConsumeTopology = false;
-                    endpoint.PublishFaults = false;
-                    endpoint.UseRawJsonDeserializer(RawSerializerOptions.AnyMessageType, isDefault: true);
-                    endpoint.Bind(MessageProcessedEvent.ExchangeName, exchange => exchange.ExchangeType = ExchangeType.Fanout);
-
-                    endpoint.UseConsumerRetry(context);
-
-                    endpoint.ConfigureConsumer<MessageProcessedConsumer>(context);
-                });
+                cfg.ReceiveMessageProcessed<MessageProcessedConsumer>(context, MessageProcessedQueue);
+                cfg.ReceiveMessageProcessed<MessagePushConsumer>(context, MessagePushConsumer.QueueName);
             });
         });
 
         return services;
+    }
+
+    private static void ReceiveMessageProcessed<TConsumer>(
+        this IRabbitMqBusFactoryConfigurator cfg, IBusRegistrationContext context, string queue)
+        where TConsumer : class, IConsumer<CloudEvent<MessageProcessedEvent>>
+    {
+        cfg.ReceiveEndpoint(queue, endpoint =>
+        {
+            endpoint.ConfigureConsumeTopology = false;
+            endpoint.PublishFaults = false;
+            endpoint.UseRawJsonDeserializer(RawSerializerOptions.AnyMessageType, isDefault: true);
+            endpoint.Bind(MessageProcessedEvent.ExchangeName, exchange => exchange.ExchangeType = ExchangeType.Fanout);
+
+            endpoint.UseConsumerRetry(context);
+
+            endpoint.ConfigureConsumer<TConsumer>(context);
+        });
     }
 }

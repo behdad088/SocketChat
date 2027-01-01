@@ -17,8 +17,10 @@ Chat.API sends Web Push messages itself, signed with a VAPID key pair (RFC 8292)
 - **No third-party notification service.** VAPID needs only a key pair in configuration. Every major browser's push
   service accepts it, so there is no vendor account, SDK or extra cost. Without `WebPush:PublicKey`, `PrivateKey` and
   `Subject`, push is off: the public-key endpoint answers 404 and nothing is sent.
-- **Send on `persisted`.** `MessageProcessedConsumer` sends after the message is in the database and after the
-  SignalR `MessageProcessed`. The notification never shows a message that was later rejected or failed.
+- **Send on `persisted`, from its own queue.** `MessagePushConsumer` reads `chat.api.message.processed.push`, bound to
+  the same `chat.message.processed` exchange as the queue that drives the SignalR `MessageProcessed`, so the message is
+  already in the database and a slow push service never delays the ticks. The notification never shows a message that
+  was later rejected or failed.
 - **Skip muted chats and online recipients.** A chat the recipient muted sends nothing. A recipient with a live
   connection (see presence in Redis) already sees the message in the open tab. If presence can't be read, the push is
   sent anyway: a duplicate is better than a missed notification.
