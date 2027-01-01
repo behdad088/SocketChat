@@ -61,6 +61,37 @@ export interface Message {
   failureReason?: string
 }
 
+export type CallPhase = 'calling' | 'ringing' | 'connecting' | 'connected' | 'ended'
+
+export type CallDirection = 'outgoing' | 'incoming'
+
+export type CallProblem =
+  | 'mic_denied'
+  | 'no_mic'
+  | 'mic_failed'
+  | 'insecure_context'
+  | 'busy'
+  | 'unavailable'
+  | 'rate_limited'
+  | 'failed'
+
+// Only the bound tab, the one that started or answered the call, holds the microphone and the peer connection.
+export interface ActiveCall {
+  callId: string | null
+  conversationId: string
+  peerId: string
+  direction: CallDirection
+  phase: CallPhase
+  bound: boolean
+  calleeReachable: boolean | null
+  reconnecting: boolean
+  muted: boolean
+  connectedAt: number | null
+  outcome: string | null
+  durationSeconds: number | null
+  problem: CallProblem | null
+}
+
 export interface ConversationMessages {
   order: string[]
   byId: Record<string, Message>
@@ -100,6 +131,7 @@ export interface ChatData {
   quoted: Record<string, Message | 'missing' | 'failed'>
   // Conversations whose peer is typing right now.
   peerTyping: Record<string, true>
+  call: ActiveCall | null
 }
 
 export const emptyChatData: ChatData = {
@@ -117,4 +149,5 @@ export const emptyChatData: ChatData = {
   processed: {},
   quoted: {},
   peerTyping: {},
+  call: null,
 }

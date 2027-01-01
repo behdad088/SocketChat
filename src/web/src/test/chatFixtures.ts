@@ -1,3 +1,5 @@
+import { vi } from 'vitest'
+import type { ChatHub } from '../chat/api/hubClient.ts'
 import type { ChannelItemDto, ChatMessageNotification, MessageDto } from '../chat/api/types.ts'
 import { emptyChatData, type ChatData } from '../chat/model.ts'
 import { useChatStore } from '../chat/store/chatStore.ts'
@@ -70,4 +72,29 @@ export function received(n: number, overrides: Partial<ChatMessageNotification> 
 
 export function seedChat(overrides: Partial<ChatData> = {}): void {
   useChatStore.setState({ ...emptyChatData, me: 'me', connection: 'connected', ...overrides })
+}
+
+export function callHubMethods(): Pick<
+  ChatHub,
+  | 'startCall'
+  | 'callRinging'
+  | 'acceptCall'
+  | 'declineCall'
+  | 'endCall'
+  | 'endCallOnExit'
+  | 'callSignal'
+  | 'callConnected'
+  | 'rejoinCall'
+> {
+  return {
+    startCall: vi.fn().mockResolvedValue({ callId: 'CALL1', calleeReachable: true }),
+    callRinging: vi.fn().mockResolvedValue(undefined),
+    acceptCall: vi.fn().mockResolvedValue(undefined),
+    declineCall: vi.fn().mockResolvedValue(undefined),
+    endCall: vi.fn().mockResolvedValue(undefined),
+    endCallOnExit: vi.fn().mockResolvedValue(undefined),
+    callSignal: vi.fn().mockResolvedValue(undefined),
+    callConnected: vi.fn().mockResolvedValue(undefined),
+    rejoinCall: vi.fn().mockResolvedValue(undefined),
+  }
 }

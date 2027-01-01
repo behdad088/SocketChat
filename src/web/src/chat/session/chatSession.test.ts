@@ -4,10 +4,12 @@ import type { ChatHub, ChatHubEvents } from '../api/hubClient.ts'
 import { setChatApi, useChatStore } from '../store/chatStore.ts'
 import { channelLoaded } from '../store/reducers/channels.ts'
 import { historyLoaded } from '../store/reducers/messages.ts'
-import { channelDto, messageDto, messageId, received } from '../../test/chatFixtures.ts'
+import { callHubMethods, channelDto, messageDto, messageId, received } from '../../test/chatFixtures.ts'
 import { onSessionExpired } from '../../auth/api/authFetch.ts'
 import { saveTokens } from '../../auth/api/tokenStore.ts'
 import { fakeJwt } from '../../test/jwt.ts'
+import type { ActiveCall } from '../model.ts'
+import { callController } from '../call/callController.ts'
 import { startChatSession, type ChatSession } from './chatSession.ts'
 
 function signInAs(sub: string) {
@@ -26,6 +28,7 @@ function fakeHub(options: { failFirstStart?: boolean } = {}): {
   return {
     createHub(events) {
       created = {
+        ...callHubMethods(),
         start: options.failFirstStart
           ? vi.fn().mockRejectedValueOnce(new Error('Failed to start')).mockResolvedValue(undefined)
           : vi.fn().mockResolvedValue(undefined),
@@ -448,5 +451,100 @@ describe('reconnecting after the hub gives up', () => {
 
     await vi.waitFor(() => expect(hub.start).toHaveBeenCalledTimes(2))
     await vi.waitFor(() => expect(api.sync).toHaveBeenCalledTimes(1))
+  })
+})
+
+describe('calls in the session', () => {
+  let session: ChatSession | null = null
+
+  beforeEach(() => {
+    signInAs('me')
+    useChatStore.getState().reset()
+  })
+
+  afterEach(async () => {
+    await session?.stop()
+    session = null
+    setChatApi(chatApi)
+  })
+
+  const start = async () => {
+    const hubs = fakeHub()
+    session = startChatSession({ api: fakeApi(), createHub: hubs.createHub, me: 'me' })
+    await vi.waitFor(() => expect(hubs.hub().start).toHaveBeenCalled())
+    useChatStore.setState((state) => channelLoaded(state, channelDto({ conversation_id: 'C1' })))
+    return hubs.hub()
+  }
+
+  const boundCall: ActiveCall = {
+    callId: 'CALL1',
+    conversationId: 'C1',
+    peerId: 'peer-C1',
+    direction: 'outgoing',
+    phase: 'connected',
+    bound: true,
+    calleeReachable: true,
+    reconnecting: false,
+    muted: false,
+    connectedAt: 1000,
+    outcome: null,
+    durationSeconds: null,
+    problem: null,
+  }
+  const incoming = { callId: 'CALL1', conversationId: 'C1', callerId: 'peer-C1' }
+
+  it('routes an incoming call to the store and acknowledges it', async () => {
+    const hub = await start()
+
+    hub.emit('incomingCall', incoming)
+
+    expect(useChatStore.getState().call).toMatchObject({ callId: 'CALL1', phase: 'ringing' })
+    expect(hub.callRinging).toHaveBeenCalledWith({ callId: 'CALL1' })
+  })
+
+  it('rejoins the call after a reconnect', async () => {
+    const hub = await start()
+    useChatStore.setState({ call: boundCall })
+
+    hub.emit('reconnected')
+
+    expect(hub.rejoinCall).toHaveBeenCalledWith({ callId: 'CALL1' })
+  })
+
+  it('ends the call locally when the rejoin finds it gone', async () => {
+    const hub = await start()
+    vi.mocked(hub.rejoinCall).mockRejectedValueOnce(
+      new Error("An unexpected error occurred invoking 'RejoinCall' on the server. HubException: not_found"),
+    )
+    useChatStore.setState({ call: boundCall })
+
+    hub.emit('reconnected')
+
+    await vi.waitFor(() => expect(useChatStore.getState().call?.phase).toBe('ended'))
+  })
+
+  it('ends the call on pagehide', async () => {
+    const hub = await start()
+    hub.emit('incomingCall', incoming)
+
+    window.dispatchEvent(new Event('pagehide'))
+    expect(hub.endCallOnExit).not.toHaveBeenCalled()
+
+    useChatStore.setState({ call: boundCall })
+    window.dispatchEvent(new Event('pagehide'))
+
+    expect(hub.endCallOnExit).toHaveBeenCalledWith({ callId: 'CALL1' })
+  })
+
+  it('releases the call on stop', async () => {
+    const hub = await start()
+    useChatStore.setState({ call: boundCall })
+
+    await session!.stop()
+    session = null
+    hub.emit('incomingCall', incoming)
+
+    expect(useChatStore.getState().call).toBeNull()
+    expect(callController()).toBeNull()
   })
 })

@@ -4,6 +4,7 @@ import type {
   ChannelItemDto,
   ChannelPage,
   ChannelStateDto,
+  IceServersDto,
   MessageDto,
   MessagePage,
   SettingsDto,
@@ -105,6 +106,10 @@ export const chatApi = {
 
   updateSettings(readReceipts: boolean): Promise<SettingsDto> {
     return request('/settings', { method: 'PUT', body: JSON.stringify({ read_receipts: readReceipts }) })
+  },
+
+  getIceServers(): Promise<IceServersDto | null> {
+    return orNullOn404(request('/calls/ice-servers'))
   },
 }
 

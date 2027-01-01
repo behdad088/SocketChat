@@ -1,10 +1,18 @@
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
 import type { ConnectionState } from '../model.ts'
 import type {
+  CallAcceptedNotification,
+  CallConnectedRequest,
+  CallEndedNotification,
+  CallRequest,
+  CallSignalNotification,
+  CallSignalRequest,
+  CallUpdatedNotification,
   ChannelUpdatedNotification,
   ChatMessageNotification,
   DeleteMessageRequest,
   EditMessageRequest,
+  IncomingCallNotification,
   MessageProcessedNotification,
   PresenceNotification,
   ReadReceiptNotification,
@@ -13,6 +21,8 @@ import type {
   SendMessageResult,
   SetReactionRequest,
   SettingsNotification,
+  StartCallRequest,
+  StartCallResult,
   TypingNotification,
   TypingRequest,
 } from './types.ts'
@@ -31,6 +41,7 @@ const SERVER_CODES = [
   'conflict',
   'unavailable',
   'rate_limited',
+  'busy',
 ] as const
 
 export type HubErrorCode = (typeof SERVER_CODES)[number] | 'disconnected' | 'unknown'
@@ -66,6 +77,11 @@ export interface ChatHubEvents {
   readReceipt(notification: ReadReceiptNotification): void
   settingsUpdated(notification: SettingsNotification): void
   typingChanged(notification: TypingNotification): void
+  incomingCall(notification: IncomingCallNotification): void
+  callAccepted(notification: CallAcceptedNotification): void
+  callSignal(notification: CallSignalNotification): void
+  callUpdated(notification: CallUpdatedNotification): void
+  callEnded(notification: CallEndedNotification): void
   connectionChanged(state: ConnectionState): void
   reconnected(): void
 }
@@ -79,6 +95,15 @@ export interface ChatHub {
   setReaction(request: SetReactionRequest): Promise<void>
   removeReaction(request: RemoveReactionRequest): Promise<void>
   typing(request: TypingRequest): Promise<void>
+  startCall(request: StartCallRequest): Promise<StartCallResult>
+  callRinging(request: CallRequest): Promise<void>
+  acceptCall(request: CallRequest): Promise<void>
+  declineCall(request: CallRequest): Promise<void>
+  endCall(request: CallRequest): Promise<void>
+  endCallOnExit(request: CallRequest): Promise<void>
+  callSignal(request: CallSignalRequest): Promise<void>
+  callConnected(request: CallConnectedRequest): Promise<void>
+  rejoinCall(request: CallRequest): Promise<void>
 }
 
 export function createChatHub(events: ChatHubEvents, accessToken: () => Promise<string>): ChatHub {
@@ -97,6 +122,11 @@ export function createChatHub(events: ChatHubEvents, accessToken: () => Promise<
   connection.on('ReadReceipt', events.readReceipt)
   connection.on('SettingsUpdated', events.settingsUpdated)
   connection.on('TypingChanged', events.typingChanged)
+  connection.on('IncomingCall', events.incomingCall)
+  connection.on('CallAccepted', events.callAccepted)
+  connection.on('CallSignal', events.callSignal)
+  connection.on('CallUpdated', events.callUpdated)
+  connection.on('CallEnded', events.callEnded)
   connection.onreconnecting(() => events.connectionChanged('reconnecting'))
   connection.onreconnected(() => {
     events.connectionChanged('connected')
@@ -118,5 +148,16 @@ export function createChatHub(events: ChatHubEvents, accessToken: () => Promise<
     removeReaction: (request) => connection.invoke('RemoveReaction', request),
     // send, not invoke: a typing signal is a hint nothing waits on.
     typing: (request) => connection.send('Typing', request),
+    startCall: (request) => connection.invoke<StartCallResult>('StartCall', request),
+    // An acknowledgement nothing waits on.
+    callRinging: (request) => connection.send('CallRinging', request),
+    acceptCall: (request) => connection.invoke('AcceptCall', request),
+    declineCall: (request) => connection.invoke('DeclineCall', request),
+    endCall: (request) => connection.invoke('EndCall', request),
+    // send, not invoke: the page is going away and can't wait for an answer.
+    endCallOnExit: (request) => connection.send('EndCall', request),
+    callSignal: (request) => connection.invoke('CallSignal', request),
+    callConnected: (request) => connection.invoke('CallConnected', request),
+    rejoinCall: (request) => connection.invoke('RejoinCall', request),
   }
 }

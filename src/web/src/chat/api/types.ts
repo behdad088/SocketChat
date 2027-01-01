@@ -228,3 +228,67 @@ export interface RemoveReactionRequest {
   conversationId: string
   messageId: string
 }
+
+export type CallSignalType = 'offer' | 'answer' | 'candidate'
+
+export interface IncomingCallNotification {
+  callId: string
+  conversationId: string
+  callerId: string
+}
+
+export interface CallAcceptedNotification {
+  callId: string
+}
+
+export interface CallSignalNotification {
+  callId: string
+  type: CallSignalType
+  payload: string
+}
+
+export interface CallUpdatedNotification {
+  callId: string
+  state: 'ringing' | 'connecting' | 'connected' | 'reconnecting'
+}
+
+export interface CallEndedNotification {
+  callId: string
+  outcome: string
+  durationSeconds: number | null
+}
+
+export interface StartCallRequest {
+  conversationId: string
+}
+
+export interface StartCallResult {
+  callId: string
+  calleeReachable: boolean
+}
+
+export interface CallRequest {
+  callId: string
+}
+
+export interface CallSignalRequest {
+  callId: string
+  type: CallSignalType
+  payload: string
+}
+
+export interface CallConnectedRequest {
+  callId: string
+  relayed: boolean
+}
+
+export interface IceServerDto {
+  urls: string[]
+  username?: string
+  credential?: string
+}
+
+export interface IceServersDto {
+  ice_servers: IceServerDto[]
+  expires_at: string
+}

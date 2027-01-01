@@ -3,6 +3,7 @@ import { userIdFromToken } from '../../auth/api/tokenClaims.ts'
 import type { ChatApi } from '../api/chatApi.ts'
 import type { ChatHub, ChatHubEvents, createChatHub } from '../api/hubClient.ts'
 import type { SyncCheckpoint } from '../api/types.ts'
+import { createCallController, setCallController, type CallController } from '../call/callController.ts'
 import { setChatApi, setChatHub, useChatStore } from '../store/chatStore.ts'
 import { checkpoints, unconfirmedSends } from '../store/reducers/sync.ts'
 import { createPeerTyping } from '../typing/peerTyping.ts'
@@ -13,6 +14,7 @@ const MAX_RETRY_MS = 30_000
 
 export interface ChatSession {
   hub: ChatHub
+  calls: CallController
   stop(): Promise<void>
 }
 
@@ -83,13 +85,21 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
     settingsUpdated: (notification) => useChatStore.getState().applySettings(notification),
     typingChanged: ({ conversationId, isTyping }) =>
       isTyping ? peerTyping.started(conversationId) : peerTyping.stopped(conversationId),
+    incomingCall: (notification) => calls.incomingCall(notification),
+    callAccepted: (notification) => calls.callAccepted(notification),
+    callSignal: (notification) => calls.callSignal(notification),
+    callUpdated: (notification) => calls.callUpdated(notification),
+    callEnded: (notification) => calls.callEnded(notification),
     connectionChanged: (state) => {
       useChatStore.getState().setConnection(state)
       if (state !== 'connected') peerTyping.clearAll()
       // SignalR's automatic reconnect has given up, or the server closed the connection.
       if (state === 'disconnected' && !starting) scheduleStart()
     },
-    reconnected: () => void catchUp(checkpoints(useChatStore.getState())),
+    reconnected: () => {
+      calls.reconnected()
+      void catchUp(checkpoints(useChatStore.getState()))
+    },
   }
   // SignalR can still deliver an event after stop(); by then the store may belong to the next user.
   const guarded =
@@ -106,6 +116,11 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
     readReceipt: guarded(handlers.readReceipt),
     settingsUpdated: guarded(handlers.settingsUpdated),
     typingChanged: guarded(handlers.typingChanged),
+    incomingCall: guarded(handlers.incomingCall),
+    callAccepted: guarded(handlers.callAccepted),
+    callSignal: guarded(handlers.callSignal),
+    callUpdated: guarded(handlers.callUpdated),
+    callEnded: guarded(handlers.callEnded),
     connectionChanged: guarded(handlers.connectionChanged),
     reconnected: guarded(handlers.reconnected),
   }
@@ -160,6 +175,9 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
 
   const hub = createHub(events, accessToken)
   setChatHub(hub)
+  const calls = createCallController({ hub, api })
+  setCallController(calls)
+  const exitCall = () => calls.exit()
   let stopped = false
   let starting = false
   let everConnected = false
@@ -202,16 +220,21 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
     if (document.visibilityState !== 'hidden') void connect()
   }
   window.addEventListener('online', connectNow)
+  window.addEventListener('pagehide', exitCall)
   document.addEventListener('visibilitychange', connectNow)
   void connect(true)
 
   return {
     hub,
+    calls,
     async stop() {
       stopped = true
       window.clearTimeout(retryTimer)
       peerTyping.dispose()
+      calls.dispose()
+      setCallController(null)
       window.removeEventListener('online', connectNow)
+      window.removeEventListener('pagehide', exitCall)
       document.removeEventListener('visibilitychange', connectNow)
       setChatHub(null)
       await hub.stop()
