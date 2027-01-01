@@ -125,6 +125,33 @@
   .chat-sidebar {
     border-right: none;
   }
+
+  .chat-sidebar .chat-call-return {
+    display: flex;
+  }
+}
+
+/* Phones only (see the media block above): the chat list hides the call panel. */
+.chat-call-return {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.9rem;
+  background: light-dark(#1f8f4e, #2fae66);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.chat-call-return-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-call-return-action {
+  flex-shrink: 0;
 }
 
 .chat-error {

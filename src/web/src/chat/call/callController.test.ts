@@ -251,6 +251,51 @@ describe('createCallController', () => {
     expect(setup.engines).toHaveLength(0)
   })
 
+  it.each([
+    ['rate_limited', 'rate_limited'],
+    ['unavailable', 'unavailable'],
+    ['oops', 'failed'],
+  ])('ends with a problem when accept fails with %s', async (code, problem) => {
+    const setup = make()
+    setup.hub.acceptCall.mockRejectedValueOnce(hubError(code))
+
+    await answered(setup)
+
+    expect(call()).toMatchObject({ phase: 'ended', problem })
+    expect(setup.hub.declineCall).toHaveBeenCalledWith({ callId: 'CALL1' })
+    expect(setup.track.stop).toHaveBeenCalled()
+  })
+
+  it("fails visibly even when the decline can't be sent", async () => {
+    const setup = make()
+    const closed = () => new Error('Invocation canceled due to the underlying connection being closed.')
+    setup.hub.acceptCall.mockRejectedValueOnce(closed())
+    setup.hub.declineCall.mockRejectedValueOnce(closed())
+
+    await answered(setup)
+
+    expect(call()).toMatchObject({ phase: 'ended', problem: 'failed' })
+  })
+
+  it('declines while the microphone prompt is open, and drops the late microphone', async () => {
+    const setup = make()
+    let grant: (stream: MediaStream) => void = () => {}
+    const stream = { getTracks: () => [setup.track], getAudioTracks: () => [setup.track] } as unknown as MediaStream
+    setup.getMicrophone.mockImplementationOnce(() => new Promise<MediaStream>((resolve) => (grant = resolve)))
+    setup.controller.incomingCall({ callId: 'CALL1', conversationId: 'C1', callerId: 'peer-C1' })
+
+    const accepting = setup.controller.accept()
+    await setup.controller.decline()
+    grant(stream)
+    await accepting
+    await settle()
+
+    expect(setup.hub.declineCall).toHaveBeenCalledWith({ callId: 'CALL1' })
+    expect(setup.hub.acceptCall).not.toHaveBeenCalled()
+    expect(setup.track.stop).toHaveBeenCalled()
+    expect(call()).toBeNull()
+  })
+
   it('declines when the microphone is refused on accept', async () => {
     const setup = make()
     setup.getMicrophone.mockRejectedValueOnce(new MicrophoneError('mic_denied'))
@@ -445,6 +490,43 @@ describe('createCallController', () => {
     await vi.advanceTimersByTimeAsync(CLIENT_RING_TIMEOUT_MS)
     expect(setup.notifier.close).toHaveBeenCalledTimes(3)
     expect(setup.notifier.close).toHaveBeenLastCalledWith('C1')
+  })
+
+  it("closes a ringing call's notification on dispose", () => {
+    const setup = make()
+    setup.controller.incomingCall({ callId: 'CALL1', conversationId: 'C1', callerId: 'peer-C1' })
+
+    setup.controller.dispose()
+    controller = null
+
+    expect(setup.notifier.close).toHaveBeenCalledWith('C1')
+  })
+
+  it("renames the notification once an unknown caller's chat loads", () => {
+    const setup = make()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    setup.controller.incomingCall({ callId: 'CALL1', conversationId: 'C9', callerId: 'peer-C9' })
+    expect(setup.notifier.incoming).toHaveBeenCalledWith('C9', 'Unknown caller')
+
+    useChatStore.setState(channelLoaded(useChatStore.getState(), channelDto({ conversation_id: 'C9' })))
+    expect(setup.notifier.incoming).toHaveBeenLastCalledWith('C9', 'Test User')
+
+    useChatStore.setState({ connection: 'reconnecting' })
+    expect(setup.notifier.incoming).toHaveBeenCalledTimes(2)
+    visibility.mockRestore()
+  })
+
+  it.each(['answered elsewhere', 'shown'])('does not rename once the call is %s', (change) => {
+    const setup = make()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    setup.controller.incomingCall({ callId: 'CALL1', conversationId: 'C9', callerId: 'peer-C9' })
+
+    if (change === 'shown') visibility.mockReturnValue('visible')
+    else setup.controller.callUpdated({ callId: 'CALL1', state: 'connecting' })
+    useChatStore.setState(channelLoaded(useChatStore.getState(), channelDto({ conversation_id: 'C9' })))
+
+    expect(setup.notifier.incoming).toHaveBeenCalledTimes(1)
+    visibility.mockRestore()
   })
 
   it('releases everything on dispose', async () => {

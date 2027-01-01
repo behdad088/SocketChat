@@ -7,8 +7,8 @@ import Avatar from './Avatar.tsx'
 function IncomingCallView() {
   const call = useChatStore((store) => store.call)
   const peer = useChatStore((store) => (store.call ? store.channels[store.call.conversationId]?.peer : undefined))
-  // Answered or declined in this view, by call id, so a second click does nothing.
-  const [handled, setHandled] = useState<string | null>(null)
+  // What this view did for the call. Decline stays usable while an accept waits for the microphone.
+  const [handled, setHandled] = useState<{ callId: string; action: 'accept' | 'decline' } | null>(null)
   const acceptRef = useRef<HTMLButtonElement>(null)
   const navigate = useNavigate()
 
@@ -22,10 +22,10 @@ function IncomingCallView() {
   if (!ringing) return null
 
   const name = peer ? (peer.isDeleted ? 'Deleted user' : peer.displayName) : 'Unknown caller'
-  const busy = handled === ringing.callId
+  const taken = handled && handled.callId === callId ? handled.action : null
   const act = (action: 'accept' | 'decline') => {
-    if (busy) return
-    setHandled(ringing.callId)
+    if (!callId || taken === 'decline' || (action === 'accept' && taken)) return
+    setHandled({ callId, action })
     if (action === 'accept') navigate(`/c/${ringing.conversationId}`)
     void callController()?.[action]()
   }
@@ -40,7 +40,7 @@ function IncomingCallView() {
           <button
             type="button"
             className="chat-call-action chat-call-action--end"
-            disabled={busy}
+            disabled={taken === 'decline'}
             onClick={() => act('decline')}
           >
             Decline
@@ -49,7 +49,7 @@ function IncomingCallView() {
             ref={acceptRef}
             type="button"
             className="chat-call-action chat-call-action--accept"
-            disabled={busy}
+            disabled={taken !== null}
             onClick={() => act('accept')}
           >
             Accept

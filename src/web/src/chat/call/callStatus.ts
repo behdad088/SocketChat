@@ -36,3 +36,9 @@ export function callStatusText(call: ActiveCall, now: number): string {
       return formatCallDuration(Math.max(0, Math.floor((now - (call.connectedAt ?? now)) / 1000)))
   }
 }
+
+// The incoming-call view covers a call that is only ringing in this tab; every other held call shows.
+export function shownCall(call: ActiveCall | null): ActiveCall | null {
+  if (!call || (call.direction === 'incoming' && call.phase === 'ringing' && !call.bound)) return null
+  return call
+}

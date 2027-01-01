@@ -62,7 +62,22 @@ describe('IncomingCallView', () => {
 
     expect(controller.accept).toHaveBeenCalledTimes(1)
     expect((screen.getByRole('button', { name: 'Accept' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByRole('button', { name: 'Decline' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('still declines after accept is pressed', () => {
+    seed(activeCall(ringing))
+    renderView()
+    const accept = () => screen.getByRole('button', { name: 'Accept' }) as HTMLButtonElement
+    const decline = () => screen.getByRole('button', { name: 'Decline' }) as HTMLButtonElement
+
+    fireEvent.click(accept())
+    expect(accept().disabled).toBe(true)
+    expect(decline().disabled).toBe(false)
+
+    fireEvent.click(decline())
+    expect(controller.decline).toHaveBeenCalledTimes(1)
+    expect(accept().disabled).toBe(true)
+    expect(decline().disabled).toBe(true)
   })
 
   it('declines', () => {

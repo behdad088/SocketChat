@@ -209,6 +209,7 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
     const first = !everConnected
     everConnected = true
     if (first) loadList()
+    else calls.reconnected()
     if (!first || Object.keys(messages).length > 0 || Object.keys(outbox).length > 0) {
       void catchUp(checkpoints(useChatStore.getState()))
     }
