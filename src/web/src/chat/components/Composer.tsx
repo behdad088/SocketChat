@@ -7,10 +7,11 @@ export const MAX_MESSAGE_LENGTH = 4000
 
 interface ComposerProps {
   onSend(content: string): void
+  onTextChange?(text: string): void
   disabled: boolean
 }
 
-function Composer({ onSend, disabled }: ComposerProps) {
+function Composer({ onSend, onTextChange, disabled }: ComposerProps) {
   const [text, setText] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
@@ -30,7 +31,9 @@ function Composer({ onSend, disabled }: ComposerProps) {
     const input = inputRef.current
     if (!input) return
     const { selectionStart: start, selectionEnd: end } = input
-    flushSync(() => setText(text.slice(0, start) + emoji + text.slice(end)))
+    const next = text.slice(0, start) + emoji + text.slice(end)
+    flushSync(() => setText(next))
+    onTextChange?.(next)
     input.focus()
     input.setSelectionRange(start + emoji.length, start + emoji.length)
   }
@@ -70,7 +73,10 @@ function Composer({ onSend, disabled }: ComposerProps) {
         rows={1}
         value={text}
         disabled={disabled}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value)
+          onTextChange?.(event.target.value)
+        }}
         onKeyDown={onKeyDown}
       />
       {tooLong && (

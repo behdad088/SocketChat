@@ -5,6 +5,7 @@ import type { ChatHub, ChatHubEvents, createChatHub } from '../api/hubClient.ts'
 import type { SyncCheckpoint } from '../api/types.ts'
 import { setChatApi, setChatHub, useChatStore } from '../store/chatStore.ts'
 import { checkpoints, unconfirmedSends } from '../store/reducers/sync.ts'
+import { createPeerTyping } from '../typing/peerTyping.ts'
 
 // Chat.API's POST /sync accepts at most this many conversations per request.
 const SYNC_BATCH = 100
@@ -58,19 +59,33 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
       .finally(() => loading.delete(conversationId))
   }
 
+  const peerTyping = createPeerTyping((conversationId, typing) =>
+    useChatStore.getState().setPeerTyping(conversationId, typing),
+  )
+
   const handlers: ChatHubEvents = {
     messageReceived: (notification) => {
+      if (notification.senderId !== me) peerTyping.stopped(notification.conversationId)
       useChatStore.getState().receiveMessage(notification)
       loadUnknownConversation(notification.conversationId)
     },
     messageUpdated: (notification) => useChatStore.getState().applyUpdate(notification),
     messageProcessed: (notification) => useChatStore.getState().applyProcessed(notification),
     channelUpdated: (change) => useChatStore.getState().applyChannelState(change),
-    presenceChanged: (presence) => useChatStore.getState().applyPresence(presence),
+    presenceChanged: (presence) => {
+      useChatStore.getState().applyPresence(presence)
+      if (presence.isOnline) return
+      for (const channel of Object.values(useChatStore.getState().channels)) {
+        if (channel.peer.userId === presence.userId) peerTyping.stopped(channel.conversationId)
+      }
+    },
     readReceipt: (notification) => useChatStore.getState().applyReadReceipt(notification),
     settingsUpdated: (notification) => useChatStore.getState().applySettings(notification),
+    typingChanged: ({ conversationId, isTyping }) =>
+      isTyping ? peerTyping.started(conversationId) : peerTyping.stopped(conversationId),
     connectionChanged: (state) => {
       useChatStore.getState().setConnection(state)
+      if (state !== 'connected') peerTyping.clearAll()
       // SignalR's automatic reconnect has given up, or the server closed the connection.
       if (state === 'disconnected' && !starting) scheduleStart()
     },
@@ -186,6 +201,7 @@ export function startChatSession({ api, createHub, me }: ChatSessionDeps): ChatS
     async stop() {
       stopped = true
       window.clearTimeout(retryTimer)
+      peerTyping.dispose()
       window.removeEventListener('online', connectNow)
       document.removeEventListener('visibilitychange', connectNow)
       setChatHub(null)

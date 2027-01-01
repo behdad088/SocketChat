@@ -43,6 +43,7 @@ import {
 } from './reducers/messages.ts'
 import { retryStarted, sendAccepted, sendFailed, sendStarted } from './reducers/outbox.ts'
 import { expireOldSends, settingsUpdated, synced } from './reducers/sync.ts'
+import { peerTypingChanged, peerTypingCleared } from './reducers/typing.ts'
 import { selectReadTarget } from './selectors.ts'
 
 export interface PreferencesChange {
@@ -69,6 +70,9 @@ export interface ChatActions {
   applyReadReceipt(notification: ReadReceiptNotification): void
   applyUpdate(notification: ChatMessageNotification): void
   applySettings(notification: SettingsNotification): void
+  setPeerTyping(conversationId: string, typing: boolean): void
+  clearPeerTyping(): void
+  sendTyping(conversationId: string, isTyping: boolean): void
   applySync(response: SyncResponse): string[]
   expireSends(now: number): void
   updateReadReceipts(enabled: boolean): Promise<void>
@@ -161,6 +165,13 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     applyUpdate: apply(messageUpdated),
     applySettings: apply(settingsUpdated),
     expireSends: apply(expireOldSends),
+    setPeerTyping: apply(peerTypingChanged),
+    clearPeerTyping: apply(peerTypingCleared),
+
+    sendTyping(conversationId, isTyping) {
+      if (!hub || get().connection !== 'connected') return
+      hub.typing({ conversationId, isTyping }).catch(() => {})
+    },
 
     applySync(response) {
       const { state, reload } = synced(get(), response)

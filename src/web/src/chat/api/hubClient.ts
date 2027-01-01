@@ -13,6 +13,8 @@ import type {
   SendMessageResult,
   SetReactionRequest,
   SettingsNotification,
+  TypingNotification,
+  TypingRequest,
 } from './types.ts'
 
 export const HUB_PATH = '/hubs/chat'
@@ -63,6 +65,7 @@ export interface ChatHubEvents {
   presenceChanged(notification: PresenceNotification): void
   readReceipt(notification: ReadReceiptNotification): void
   settingsUpdated(notification: SettingsNotification): void
+  typingChanged(notification: TypingNotification): void
   connectionChanged(state: ConnectionState): void
   reconnected(): void
 }
@@ -75,6 +78,7 @@ export interface ChatHub {
   deleteMessage(request: DeleteMessageRequest): Promise<void>
   setReaction(request: SetReactionRequest): Promise<void>
   removeReaction(request: RemoveReactionRequest): Promise<void>
+  typing(request: TypingRequest): Promise<void>
 }
 
 export function createChatHub(events: ChatHubEvents, accessToken: () => Promise<string>): ChatHub {
@@ -92,6 +96,7 @@ export function createChatHub(events: ChatHubEvents, accessToken: () => Promise<
   connection.on('PresenceChanged', events.presenceChanged)
   connection.on('ReadReceipt', events.readReceipt)
   connection.on('SettingsUpdated', events.settingsUpdated)
+  connection.on('TypingChanged', events.typingChanged)
   connection.onreconnecting(() => events.connectionChanged('reconnecting'))
   connection.onreconnected(() => {
     events.connectionChanged('connected')
@@ -111,5 +116,7 @@ export function createChatHub(events: ChatHubEvents, accessToken: () => Promise<
     deleteMessage: (request) => connection.invoke('DeleteMessage', request),
     setReaction: (request) => connection.invoke('SetReaction', request),
     removeReaction: (request) => connection.invoke('RemoveReaction', request),
+    // send, not invoke: a typing signal is a hint nothing waits on.
+    typing: (request) => connection.send('Typing', request),
   }
 }

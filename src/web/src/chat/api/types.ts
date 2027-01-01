@@ -157,6 +157,17 @@ export interface SettingsNotification {
   readReceipts: boolean
 }
 
+export interface TypingNotification {
+  conversationId: string
+  userId: string
+  isTyping: boolean
+}
+
+export interface TypingRequest {
+  conversationId: string
+  isTyping: boolean
+}
+
 export interface SendMessageRequest {
   conversationId: string
   content: string

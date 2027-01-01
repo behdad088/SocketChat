@@ -35,6 +35,7 @@ function fakeHub(options: { failFirstStart?: boolean } = {}): {
         deleteMessage: vi.fn(),
         setReaction: vi.fn(),
         removeReaction: vi.fn(),
+        typing: vi.fn().mockResolvedValue(undefined),
         emit: (event, ...args) => (events[event] as (...values: typeof args) => void)(...args),
       }
       return created
@@ -156,6 +157,104 @@ function loadConversations(count: number) {
   }
   useChatStore.setState(state)
 }
+
+describe('peer typing', () => {
+  let session: ChatSession | null = null
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    useChatStore.getState().reset()
+  })
+
+  afterEach(async () => {
+    await session?.stop()
+    session = null
+    setChatApi(chatApi)
+    vi.useRealTimers()
+  })
+
+  const start = () => {
+    const hubs = fakeHub()
+    session = startChatSession({ api: fakeApi(), createHub: hubs.createHub, me: 'me' })
+    useChatStore.setState((state) => channelLoaded(state, channelDto({ conversation_id: 'C1' })))
+    return hubs.hub()
+  }
+  const typingStarted = { conversationId: 'C1', userId: 'peer-C1', isTyping: true }
+
+  it('shows the peer typing on a typing event', () => {
+    const hub = start()
+
+    hub.emit('typingChanged', typingStarted)
+
+    expect(useChatStore.getState().peerTyping).toEqual({ C1: true })
+  })
+
+  it('clears typing on a stopped event', () => {
+    const hub = start()
+    hub.emit('typingChanged', typingStarted)
+
+    hub.emit('typingChanged', { ...typingStarted, isTyping: false })
+
+    expect(useChatStore.getState().peerTyping).toEqual({})
+  })
+
+  it('clears typing when that peer’s message arrives', () => {
+    const hub = start()
+    hub.emit('typingChanged', typingStarted)
+
+    hub.emit('messageReceived', received(1, { conversationId: 'C1', senderId: 'peer-C1' }))
+
+    expect(useChatStore.getState().peerTyping).toEqual({})
+  })
+
+  it('keeps typing when my own message arrives', () => {
+    const hub = start()
+    hub.emit('typingChanged', typingStarted)
+
+    hub.emit('messageReceived', received(1, { conversationId: 'C1', senderId: 'me' }))
+
+    expect(useChatStore.getState().peerTyping).toEqual({ C1: true })
+  })
+
+  it('clears typing when the peer goes offline', () => {
+    const hub = start()
+    hub.emit('typingChanged', typingStarted)
+
+    hub.emit('presenceChanged', { userId: 'peer-C1', isOnline: false, lastOnline: '2027-01-01T00:00:00Z' })
+
+    expect(useChatStore.getState().peerTyping).toEqual({})
+  })
+
+  it('clears all typing when the connection drops', () => {
+    const hub = start()
+    hub.emit('typingChanged', typingStarted)
+
+    hub.emit('connectionChanged', 'reconnecting')
+
+    expect(useChatStore.getState().peerTyping).toEqual({})
+  })
+
+  it('expires typing after 6 s without another event', () => {
+    const hub = start()
+    hub.emit('typingChanged', typingStarted)
+
+    vi.advanceTimersByTime(6_000)
+
+    expect(useChatStore.getState().peerTyping).toEqual({})
+  })
+
+  it('stop cancels pending typing expiries', async () => {
+    const hub = start()
+    hub.emit('typingChanged', typingStarted)
+    await session!.stop()
+    session = null
+    useChatStore.setState({ peerTyping: { C1: true } })
+
+    vi.advanceTimersByTime(6_000)
+
+    expect(useChatStore.getState().peerTyping).toEqual({ C1: true })
+  })
+})
 
 describe('catching up after a reconnect', () => {
   let session: ChatSession | null = null

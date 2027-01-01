@@ -80,6 +80,8 @@ export interface ChatData {
   messages: Record<string, ConversationMessages>
   outbox: Record<string, OutboxEntry>
   processed: Record<string, ProcessedStatus>
+  // Conversations whose peer is typing right now.
+  peerTyping: Record<string, true>
 }
 
 export const emptyChatData: ChatData = {
@@ -95,4 +97,5 @@ export const emptyChatData: ChatData = {
   messages: {},
   outbox: {},
   processed: {},
+  peerTyping: {},
 }

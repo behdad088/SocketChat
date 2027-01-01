@@ -1,11 +1,26 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { chatApi } from '../api/chatApi.ts'
-import { setChatApi, useChatStore } from './chatStore.ts'
+import type { ChatHub } from '../api/hubClient.ts'
+import { setChatApi, setChatHub, useChatStore } from './chatStore.ts'
+
+function hubWithTyping(typing: ChatHub['typing']): ChatHub {
+  return {
+    start: vi.fn(),
+    stop: vi.fn(),
+    sendMessage: vi.fn(),
+    editMessage: vi.fn(),
+    deleteMessage: vi.fn(),
+    setReaction: vi.fn(),
+    removeReaction: vi.fn(),
+    typing,
+  }
+}
 
 describe('useChatStore', () => {
   afterEach(() => {
     useChatStore.getState().reset()
     setChatApi(chatApi)
+    setChatHub(null)
   })
 
   it("a reset does not block the next user's list load", async () => {
@@ -22,5 +37,35 @@ describe('useChatStore', () => {
     await useChatStore.getState().loadList('active', false)
 
     expect(listChannels).toHaveBeenCalledTimes(2)
+  })
+
+  it('sendTyping sends through the hub when connected', () => {
+    const typing = vi.fn().mockResolvedValue(undefined)
+    setChatHub(hubWithTyping(typing))
+    useChatStore.getState().setConnection('connected')
+
+    useChatStore.getState().sendTyping('C1', true)
+
+    expect(typing).toHaveBeenCalledWith({ conversationId: 'C1', isTyping: true })
+  })
+
+  it('sendTyping does nothing while disconnected', () => {
+    const typing = vi.fn().mockResolvedValue(undefined)
+    setChatHub(hubWithTyping(typing))
+    useChatStore.getState().setConnection('disconnected')
+
+    expect(() => useChatStore.getState().sendTyping('C1', true)).not.toThrow()
+    expect(typing).not.toHaveBeenCalled()
+  })
+
+  it('sendTyping swallows a rejected send', async () => {
+    const typing = vi.fn().mockRejectedValue(new Error('closed'))
+    setChatHub(hubWithTyping(typing))
+    useChatStore.getState().setConnection('connected')
+
+    useChatStore.getState().sendTyping('C1', true)
+    await Promise.resolve()
+
+    expect(typing).toHaveBeenCalledTimes(1)
   })
 })

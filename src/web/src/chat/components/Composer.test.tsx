@@ -129,4 +129,23 @@ describe('Composer', () => {
 
     expect(emojiButton().disabled).toBe(true)
   })
+
+  it('reports text changes', () => {
+    const onTextChange = vi.fn()
+    render(<Composer onSend={vi.fn()} onTextChange={onTextChange} disabled={false} />)
+
+    fireEvent.change(input(), { target: { value: 'hi' } })
+
+    expect(onTextChange).toHaveBeenLastCalledWith('hi')
+  })
+
+  it('reports an inserted emoji as a text change', async () => {
+    const onTextChange = vi.fn()
+    render(<Composer onSend={vi.fn()} onTextChange={onTextChange} disabled={false} />)
+
+    fireEvent.click(emojiButton())
+    await pickEmoji()
+
+    expect(onTextChange).toHaveBeenLastCalledWith('😀')
+  })
 })
