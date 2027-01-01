@@ -192,6 +192,34 @@ public class PresenceTests(ChatApiFixture fixture)
         (await offline.WaitAsync(ReceiveTimeout)).UserId.ShouldBe(user);
     }
 
+    [Fact]
+    public async Task Offline_WhenTheAnnounceFails_IsAnnouncedOnceTheClaimLapses()
+    {
+        var (user, peer, _) = await PeersAsync();
+        await using var peerConnection = await fixture.ConnectUserAsync(peer);
+        var userConnection = await fixture.ConnectUserAsync(user);
+        var offline = ReceivePresence(peerConnection, user, isOnline: false);
+        fixture.Faults.FailPeerLookupOnce(user);
+
+        await userConnection.DisposeAsync();
+
+        (await offline.WaitAsync(ReceiveTimeout)).UserId.ShouldBe(user);
+        fixture.Faults.PeerLookupFailed(user).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Sweep_TakesBatchesUntilTheDueChecksRunOut()
+    {
+        var store = new BatchingPresenceStore(dueCount: 250);
+        var service = ActivatorUtilities.CreateInstance<PresenceService>(
+            fixture.Factory.Services, (IPresenceStore)store);
+
+        await service.SweepAsync(CancellationToken.None);
+
+        store.Takes.ShouldBe(3);
+        store.Completed.ShouldBe(250);
+    }
+
     private async Task<(string User, string Peer, string ConversationId)> PeersAsync()
     {
         var user = await fixture.Seed.ProfileAsync();
@@ -233,5 +261,43 @@ public class PresenceTests(ChatApiFixture fixture)
                 received.TrySetResult(notification);
         });
         return received.Task;
+    }
+
+    private sealed class BatchingPresenceStore(int dueCount) : IPresenceStore
+    {
+        private int _remaining = dueCount;
+        private int _completed;
+
+        public int Takes { get; private set; }
+
+        public int Completed => _completed;
+
+        public Task<bool> ConnectAsync(string userId, string connectionId) => Task.FromResult(false);
+
+        public Task DisconnectAsync(string userId, string connectionId) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<string>> RefreshAsync(IReadOnlyCollection<PresenceConnection> connections) =>
+            Task.FromResult<IReadOnlyList<string>>([]);
+
+        public Task<IReadOnlySet<string>> OnlineAmongAsync(IReadOnlyCollection<string> userIds) =>
+            Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
+
+        public Task<int> ExpireConnectionsAsync(int max) => Task.FromResult(0);
+
+        public Task<IReadOnlyList<DueOffline>> TakeDueOfflineAsync(int max)
+        {
+            Takes++;
+            var count = Math.Min(max, _remaining);
+            _remaining -= count;
+            return Task.FromResult<IReadOnlyList<DueOffline>>(Enumerable.Range(0, count)
+                .Select(_ => new DueOffline(Guid.NewGuid().ToString(), DateTimeOffset.UtcNow, 0))
+                .ToList());
+        }
+
+        public Task CompleteOfflineAsync(DueOffline due)
+        {
+            Interlocked.Increment(ref _completed);
+            return Task.CompletedTask;
+        }
     }
 }

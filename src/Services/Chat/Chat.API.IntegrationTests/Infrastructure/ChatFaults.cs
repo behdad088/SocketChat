@@ -10,6 +10,7 @@ public sealed class ChatFaults
     private readonly ConcurrentDictionary<string, byte> _afterAdd = new();
     private readonly ConcurrentDictionary<string, byte> _correlationLookup = new();
     private readonly ConcurrentDictionary<string, byte> _presence = new();
+    private readonly ConcurrentDictionary<string, bool> _peerLookup = new();
     private readonly ConcurrentDictionary<string, byte> _lastOnline = new();
     private readonly ConcurrentDictionary<string, Func<Task>> _afterTakeDueOffline = new();
     private readonly ConcurrentDictionary<string, Func<Task>> _beforeIsPending = new();
@@ -38,6 +39,13 @@ public sealed class ChatFaults
     public bool PresenceFails(string userId) => _presence.ContainsKey(userId);
 
     public void RestorePresence(string userId) => _presence.TryRemove(userId, out _);
+
+    public void FailPeerLookupOnce(string userId) => _peerLookup[userId] = false;
+
+    // True the first time for a user set to fail; the lookup then throws once.
+    public bool TakePeerLookupFailure(string userId) => _peerLookup.TryUpdate(userId, true, false);
+
+    public bool PeerLookupFailed(string userId) => _peerLookup.TryGetValue(userId, out var failed) && failed;
 
     public void FailLastOnline(string userId) => _lastOnline[userId] = 0;
 

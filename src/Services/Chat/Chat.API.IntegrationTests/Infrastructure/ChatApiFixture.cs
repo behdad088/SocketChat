@@ -89,6 +89,7 @@ public class ChatApiFixture : IAsyncLifetime
             .UseSetting("Presence:HeartbeatInterval", "00:00:00.5")
             .UseSetting("Presence:OfflineGrace", "00:00:00.3")
             .UseSetting("Presence:SweepInterval", "00:00:00.1")
+            .UseSetting("Presence:OfflineClaimLease", "00:00:01")
             .UseSetting("WebPush:PublicKey", TestWebPush.PublicKey)
             .UseSetting("WebPush:PrivateKey", TestWebPush.PrivateKey)
             .UseSetting("WebPush:Subject", TestWebPush.Subject)
@@ -110,6 +111,13 @@ public class ChatApiFixture : IAsyncLifetime
                 services.AddSingleton<IChatEventPublisher>(provider => new FaultyChatEventPublisher(
                     ActivatorUtilities.CreateInstance<ChatEventPublisher>(provider, "urn:socketchat:chat-api"), Faults));
                 services.ConfigureMarten(options => options.Listeners.Add(new MessageCommitListener(Faults)));
+                services.AddSingleton<ListConversationPeers>(provider =>
+                {
+                    var query = provider.GetRequiredService<ListConversationPeersQuery>();
+                    return (session, parameters, ct) => Faults.TakePeerLookupFailure(parameters.UserId)
+                        ? throw new InvalidOperationException("test")
+                        : query.Execute(session, parameters, ct);
+                });
                 services.AddSingleton<SetLastOnline>(provider =>
                 {
                     var command = provider.GetRequiredService<SetLastOnlineCommand>();

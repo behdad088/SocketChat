@@ -13,4 +13,10 @@ public sealed class PresenceOptions
     public TimeSpan SweepInterval { get; set; } = TimeSpan.FromSeconds(5);
 
     public int SweepBatchSize { get; set; } = 100;
+
+    public TimeSpan OfflineClaimLease { get; set; } = TimeSpan.FromSeconds(30);
+
+    public int SweepMaxBatches { get; set; } = 10;
+
+    public int SweepParallelism { get; set; } = 8;
 }

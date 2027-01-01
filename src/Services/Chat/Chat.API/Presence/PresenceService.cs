@@ -26,18 +26,46 @@ public sealed class PresenceService(
             await AnnounceAsync(userId, true, null, ct);
     }
 
-    private async Task SweepAsync(CancellationToken ct)
+    public async Task SweepAsync(CancellationToken ct)
     {
-        await presenceStore.ExpireConnectionsAsync(Options.SweepBatchSize);
-        foreach (var offline in await presenceStore.TakeDueOfflineAsync(Options.SweepBatchSize))
+        for (var batch = 0; batch < Options.SweepMaxBatches; batch++)
         {
-            await SaveLastOnlineAsync(offline, ct);
-            await AnnounceAsync(offline.UserId, false, offline.LastOnline, ct);
-
-            // A reconnect that landed after the offline check announced "online" before this "offline".
-            if (await IsOnlineAsync(offline.UserId))
-                await AnnounceAsync(offline.UserId, true, null, ct);
+            if (await presenceStore.ExpireConnectionsAsync(Options.SweepBatchSize) < Options.SweepBatchSize)
+                break;
         }
+
+        for (var batch = 0; batch < Options.SweepMaxBatches; batch++)
+        {
+            var due = await presenceStore.TakeDueOfflineAsync(Options.SweepBatchSize);
+            await Parallel.ForEachAsync(
+                due,
+                new ParallelOptions { MaxDegreeOfParallelism = Options.SweepParallelism, CancellationToken = ct },
+                async (offline, token) => await GoOfflineAsync(offline, token));
+            if (due.Count < Options.SweepBatchSize)
+                break;
+        }
+    }
+
+    // An offline check whose announcement fails stays claimed and comes due again. A failed LastOnline save doesn't
+    // hold it back: a check kept after peers heard "offline" would stop a reconnect from announcing "online".
+    private async Task GoOfflineAsync(DueOffline offline, CancellationToken ct)
+    {
+        await SaveLastOnlineAsync(offline, ct);
+        if (!await AnnounceAsync(offline.UserId, false, offline.LastOnline, ct))
+            return;
+
+        try
+        {
+            await presenceStore.CompleteOfflineAsync(offline);
+        }
+        catch (PresenceUnavailableException exception)
+        {
+            logger.LogWarning(exception, "Could not complete the offline check of user {UserId}", offline.UserId);
+        }
+
+        // A reconnect that landed after the offline check announced "online" before this "offline".
+        if (await IsOnlineAsync(offline.UserId))
+            await AnnounceAsync(offline.UserId, true, null, ct);
     }
 
     private async Task SaveLastOnlineAsync(DueOffline offline, CancellationToken ct)
@@ -54,16 +82,19 @@ public sealed class PresenceService(
         }
     }
 
-    private async Task AnnounceAsync(string userId, bool isOnline, DateTimeOffset? lastOnline, CancellationToken ct)
+    private async Task<bool> AnnounceAsync(
+        string userId, bool isOnline, DateTimeOffset? lastOnline, CancellationToken ct)
     {
         try
         {
             await announcer.AnnounceAsync(userId, isOnline, lastOnline, ct);
+            return true;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             logger.LogWarning(
                 exception, "Could not tell peers user {UserId} is online: {IsOnline}", userId, isOnline);
+            return false;
         }
     }
 

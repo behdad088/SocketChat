@@ -3,13 +3,15 @@ using StackExchange.Redis;
 
 namespace Chat.Api.Presence;
 
-// | Key                       | Type | Member                  | Score                   |
-// |---------------------------|------|-------------------------|-------------------------|
-// | chat:presence:{<userId>}  | zset | connection id           | expiry (Unix ms)        |
-// | chat:presence:connections | zset | <userId>/<connectionId> | expiry (Unix ms)        |
-// | chat:presence:offline-due | zset | user id                 | offline check (Unix ms) |
+// | Key                                  | Type   | Member or value               | Score                                    |
+// |--------------------------------------|--------|-------------------------------|------------------------------------------|
+// | chat:presence:{<userId>}             | zset   | connection id                 | expiry (Unix ms)                         |
+// | chat:presence:{<userId>}:last-online | string | last online (Unix ms)         |                                          |
+// | chat:presence:connections            | zset   | <userId>/<connectionId>       | expiry (Unix ms)                         |
+// | chat:presence:offline-due            | zset   | <userId>, or claimed:<userId> | check due, or end of its claim (Unix ms) |
 // A connection lives until its expiry, which each heartbeat pushes forward. The two shared sets let any instance
-// expire the connections of one that died and run the offline checks it had scheduled.
+// expire the connections of one that died and run the offline checks it had scheduled. Each script touches one hash
+// slot, so the steps that span the shared sets and a user's keys are ordered to be safe to repeat instead.
 public sealed class PresenceStore(
     IConnectionMultiplexer redis,
     TimeProvider timeProvider,
@@ -29,14 +31,57 @@ public sealed class PresenceStore(
     private const string DisconnectScript = """
         redis.call('ZREM', KEYS[1], ARGV[2])
         redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
-        return redis.call('ZCARD', KEYS[1])
+        local live = redis.call('ZCARD', KEYS[1])
+        if live == 0 then
+            redis.call('SET', KEYS[2], ARGV[3], 'PX', ARGV[4])
+        end
+        return live
         """;
+
+    // A claimed check is kept under its own member, so a reconnect can tell that peers may have heard "offline".
+    private const string ClaimScript = """
+        local due = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, ARGV[2])
+        local users = {}
+        for _, member in ipairs(due) do
+            local user = member
+            if string.sub(member, 1, 8) == 'claimed:' then user = string.sub(member, 9) end
+            redis.call('ZREM', KEYS[1], member)
+            redis.call('ZADD', KEYS[1], ARGV[3], 'claimed:' .. user)
+            table.insert(users, user)
+        end
+        return users
+        """;
+
+    private const string CompleteScript = """
+        local score = redis.call('ZSCORE', KEYS[1], 'claimed:' .. ARGV[1])
+        if score and tonumber(score) == tonumber(ARGV[2]) then
+            return redis.call('ZREM', KEYS[1], 'claimed:' .. ARGV[1])
+        end
+        return 0
+        """;
+
+    // Queues one check per user: expiring the same connection twice, or while its check is claimed, adds nothing.
+    private const string QueueScript = """
+        if redis.call('ZSCORE', KEYS[1], 'claimed:' .. ARGV[1]) then return 0 end
+        return redis.call('ZADD', KEYS[1], 'NX', ARGV[2], ARGV[1])
+        """;
+
+    // 2 for a claimed check, 1 for one still waiting, 0 for none.
+    private const string CancelScript = """
+        local claimed = redis.call('ZREM', KEYS[1], 'claimed:' .. ARGV[1])
+        local waiting = redis.call('ZREM', KEYS[1], ARGV[1])
+        return claimed * 2 + waiting
+        """;
+
+    private static readonly TimeSpan LastOnlineTtl = TimeSpan.FromDays(1);
 
     private PresenceOptions Options => options.Value;
 
     private IDatabase Database => redis.GetDatabase();
 
     public static string UserKey(string userId) => $"chat:presence:{{{userId}}}";
+
+    private static string LastOnlineKey(string userId) => $"chat:presence:{{{userId}}}:last-online";
 
     public Task<bool> ConnectAsync(string userId, string connectionId) => RunAsync(async () =>
     {
@@ -47,8 +92,9 @@ public sealed class PresenceStore(
             [UserKey(userId)],
             [now, expiry, connectionId, (long)Options.ConnectionTtl.TotalMilliseconds]);
         await Database.SortedSetAddAsync(ConnectionsKey, Member(userId, connectionId), expiry);
-        var wasDue = await Database.SortedSetRemoveAsync(OfflineDueKey, userId);
-        return live == 0 && !wasDue;
+        var cancelled = (long)await Database.ScriptEvaluateAsync(CancelScript, [OfflineDueKey], [userId]);
+        // A check still waiting means peers never heard "offline"; a claimed one means they may have.
+        return (live == 0 && cancelled == 0) || cancelled >= 2;
     });
 
     public Task DisconnectAsync(string userId, string connectionId) => RunAsync(async () =>
@@ -76,52 +122,67 @@ public sealed class PresenceStore(
             return counts.Where(count => count.Live > 0).Select(count => count.UserId).ToHashSet();
         });
 
-    public Task ExpireConnectionsAsync(int max) => RunAsync(async () =>
+    // The check is queued before the connection leaves the shared set, so a failure in between leaves the
+    // connection to be expired again.
+    public Task<int> ExpireConnectionsAsync(int max) => RunAsync(async () =>
     {
         var now = Now();
         var expired = await Database.SortedSetRangeByScoreAsync(
             ConnectionsKey, double.NegativeInfinity, now, take: max);
         foreach (var member in expired)
         {
-            if (!await Database.SortedSetRemoveAsync(ConnectionsKey, member))
-                continue;
-
             var (userId, connectionId) = Split(member.ToString());
             await RemoveConnectionAsync(userId, connectionId, now);
+            await Database.SortedSetRemoveAsync(ConnectionsKey, member);
         }
+
+        return expired.Length;
     });
 
     public Task<IReadOnlyList<DueOffline>> TakeDueOfflineAsync(int max) =>
         RunAsync<IReadOnlyList<DueOffline>>(async () =>
         {
             var now = Now();
-            var due = await Database.SortedSetRangeByScoreWithScoresAsync(
-                OfflineDueKey, double.NegativeInfinity, now, take: max);
+            var claim = now + (long)Options.OfflineClaimLease.TotalMilliseconds;
+            var claimed = (RedisValue[])(await Database.ScriptEvaluateAsync(
+                ClaimScript, [OfflineDueKey], [now, max, claim]))!;
             var offline = new List<DueOffline>();
-            foreach (var entry in due)
+            foreach (var user in claimed)
             {
-                var userId = entry.Element.ToString();
-                if (!await Database.SortedSetRemoveAsync(OfflineDueKey, userId))
-                    continue;
-
+                var userId = user.ToString();
+                var due = new DueOffline(userId, await LastOnlineAsync(userId, now), claim);
                 var live = await Database.SortedSetLengthAsync(
                     UserKey(userId), now, double.PositiveInfinity, Exclude.Start);
                 if (live > 0)
-                    continue;
-
-                var lastOnline = DateTimeOffset.FromUnixTimeMilliseconds((long)entry.Score) - Options.OfflineGrace;
-                offline.Add(new DueOffline(userId, lastOnline));
+                    await CompleteOfflineAsync(due);
+                else
+                    offline.Add(due);
             }
 
             return offline;
         });
 
+    public Task CompleteOfflineAsync(DueOffline due) => RunAsync(() =>
+        Database.ScriptEvaluateAsync(CompleteScript, [OfflineDueKey], [due.UserId, due.Claim]));
+
+    private async Task<DateTimeOffset> LastOnlineAsync(string userId, long now)
+    {
+        var stored = await Database.StringGetAsync(LastOnlineKey(userId));
+        var lastOnline = stored.TryParse(out long unixMs)
+            ? unixMs
+            : now - (long)Options.OfflineGrace.TotalMilliseconds;
+        return DateTimeOffset.FromUnixTimeMilliseconds(lastOnline);
+    }
+
     private async Task RemoveConnectionAsync(string userId, string connectionId, long offlineDue)
     {
+        var lastOnline = offlineDue - (long)Options.OfflineGrace.TotalMilliseconds;
         var live = (long)await Database.ScriptEvaluateAsync(
-            DisconnectScript, [UserKey(userId)], [Now(), connectionId]);
+            DisconnectScript,
+            [UserKey(userId), LastOnlineKey(userId)],
+            [Now(), connectionId, lastOnline, (long)LastOnlineTtl.TotalMilliseconds]);
         if (live == 0)
-            await Database.SortedSetAddAsync(OfflineDueKey, userId, offlineDue);
+            await Database.ScriptEvaluateAsync(QueueScript, [OfflineDueKey], [userId, offlineDue]);
     }
 
     private long Now() => timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
