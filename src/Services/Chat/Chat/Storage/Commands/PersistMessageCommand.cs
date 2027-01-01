@@ -46,6 +46,10 @@ public class PersistMessageCommand
         if (await session.LoadAsync<MessageDocument>(parameters.MessageId, ct) is not null)
             return new PersistMessageResult.Duplicate();
 
+        var recipientId = conversation.Participants.Single(participant => participant != parameters.SenderId);
+        if (await session.LoadAsync<ProfileDocument>(recipientId, ct) is { IsDeleted: true })
+            return new PersistMessageResult.NotAllowed();
+
         // A concurrent redelivery of the same message makes SaveChangesAsync throw
         // DocumentAlreadyExistsException and roll back the patches below; its retry returns Duplicate.
         session.Insert(new MessageDocument
@@ -65,7 +69,6 @@ public class PersistMessageCommand
             .Set(stored => stored.LastMessageId, parameters.MessageId)
             .Set(stored => stored.LastMessageAt, parameters.CreatedAt);
 
-        var recipientId = conversation.Participants.Single(participant => participant != parameters.SenderId);
         var preview = Preview(parameters.Content);
         // Postgres locks rows in statement order, so every save that writes both channel rows patches them
         // in Participants order; a message saved alongside an edit or delete would otherwise deadlock.

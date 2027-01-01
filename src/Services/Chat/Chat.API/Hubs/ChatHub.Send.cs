@@ -3,6 +3,7 @@ using Chat.Api.RateLimiting;
 using Chat.Api.Redis;
 using Chat.Messaging;
 using Chat.Storage.Documents;
+using Marten;
 using Microsoft.AspNetCore.Authorization;
 
 namespace Chat.Api.Hubs;
@@ -19,12 +20,12 @@ public sealed partial class ChatHub
         var senderId = CallerId;
 
         await using var session = store.QuerySession();
-        var conversation = await session.LoadAsync<ConversationDocument>(request.ConversationId, ct);
-        if (conversation is null || !conversation.Participants.Contains(senderId))
+        var participants = await FindParticipantsAsync(session, request.ConversationId, ct);
+        if (participants is null || !participants.Contains(senderId))
             throw HubErrors.Of(HubErrors.NotFound);
 
-        var recipientId = conversation.Participants.Single(participant => participant != senderId);
-        if (await session.LoadAsync<ProfileDocument>(recipientId, ct) is { IsDeleted: true })
+        var recipientId = participants.Single(participant => participant != senderId);
+        if (await IsDeletedAsync(session, recipientId, ct))
             throw HubErrors.Of(HubErrors.NotAllowed);
 
         var reserved = await FindReservationAsync(senderId, request.CorrelationId);
@@ -46,8 +47,7 @@ public sealed partial class ChatHub
 
         // A resend of a message that is already saved must not push its original text again: it may have been
         // edited or deleted since.
-        if (!isNew &&
-            await session.LoadAsync<MessageDocument>(message.MessageId, ct) is not null)
+        if (!isNew && await IsSavedAsync(session, message.MessageId, ct))
             return new SendMessageResult(message.MessageId, message.CreatedAt);
 
         try
@@ -95,6 +95,35 @@ public sealed partial class ChatHub
         }
 
         return new SendMessageResult(message.MessageId, message.CreatedAt);
+    }
+
+    // While Postgres is down the check is left to PersistMessage, which refuses a deleted recipient.
+    private async Task<bool> IsDeletedAsync(IQuerySession session, string recipientId, CancellationToken ct)
+    {
+        try
+        {
+            return await session.LoadAsync<ProfileDocument>(recipientId, ct) is { IsDeleted: true };
+        }
+        catch (Exception exception) when (ConsumerRetryOptions.IsOutage(exception))
+        {
+            logger.LogWarning(exception, "Could not check whether user {UserId} is deleted", recipientId);
+            return false;
+        }
+    }
+
+    // While Postgres is down the resend goes out again: the EventProcessor reports a message it already saved as
+    // persisted without saving it twice.
+    private async Task<bool> IsSavedAsync(IQuerySession session, string messageId, CancellationToken ct)
+    {
+        try
+        {
+            return await session.LoadAsync<MessageDocument>(messageId, ct) is not null;
+        }
+        catch (Exception exception) when (ConsumerRetryOptions.IsOutage(exception))
+        {
+            logger.LogWarning(exception, "Could not check whether message {MessageId} is saved", messageId);
+            return false;
+        }
     }
 
     private async Task<MessageCreatedEvent?> FindReservationAsync(string senderId, string correlationId)

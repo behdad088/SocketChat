@@ -1,5 +1,6 @@
 using Chat.Api.Authentication;
 using Chat.Api.RateLimiting;
+using Chat.Api.Redis;
 using Chat.Storage.Documents;
 using Chat.Storage.Commands;
 using Chat.Storage.Queries;
@@ -12,7 +13,8 @@ public class Endpoint(
     GetProfile getProfile,
     Chat.Storage.Commands.StartConversation startConversation,
     TimeProvider timeProvider,
-    IRateLimiter rateLimiter) : Endpoint<Request, Response>
+    IRateLimiter rateLimiter,
+    IConversationMembershipCache membershipCache) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
@@ -54,6 +56,9 @@ public class Endpoint(
                 session, new StartConversationParameters(caller, req.RecipientId, timeProvider.GetUtcNow()), ct),
             ct);
 
+        if (attempt is WriteAttempt<StartConversationResult>.Saved { Value: var result })
+            await TryCacheParticipantsAsync(result.ConversationId, [caller, req.RecipientId]);
+
         switch (attempt)
         {
             case WriteAttempt<StartConversationResult>.Saved { Value: StartConversationResult.Started started }:
@@ -68,6 +73,18 @@ public class Endpoint(
                     title: "Conflict",
                     detail: "The conversation could not be saved. Try again."));
                 break;
+        }
+    }
+
+    private async Task TryCacheParticipantsAsync(string conversationId, IReadOnlyList<string> participants)
+    {
+        try
+        {
+            await membershipCache.SetAsync(conversationId, participants);
+        }
+        catch (MembershipCacheUnavailableException exception)
+        {
+            Logger.LogWarning(exception, "Could not cache the participants of {ConversationId}", conversationId);
         }
     }
 }

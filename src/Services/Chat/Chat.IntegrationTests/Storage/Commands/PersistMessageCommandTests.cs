@@ -173,6 +173,27 @@ public class PersistMessageCommandTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task Persist_ToADeletedRecipient_ReturnsNotAllowed()
+    {
+        var chat = await fixture.StartConversationAsync();
+        await using (var session = fixture.Store.LightweightSession())
+        {
+            session.Store(new ProfileDocument
+            {
+                Id = chat.PeerUserId, Username = string.Empty, Email = string.Empty, IsDeleted = true, Version = 1
+            });
+            await session.SaveChangesAsync();
+        }
+
+        var messageId = MessageIdAt(1);
+
+        var result = await fixture.PersistAsync(chat, chat.UserId, messageId);
+
+        result.ShouldBeOfType<PersistMessageResult.NotAllowed>();
+        (await fixture.LoadAsync<MessageDocument>(messageId)).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task Persist_ManyMessagesConcurrentlyFromBothSides_EndsOnTheNewestAndCountsEachSide()
     {
         var chat = await fixture.StartConversationAsync();

@@ -11,6 +11,7 @@ namespace Chat.Api.Hubs;
 public sealed partial class ChatHub(
     IDocumentStore store,
     IPendingMessageCache pendingCache,
+    IConversationMembershipCache membershipCache,
     IChatEventPublisher publisher,
     TimeProvider timeProvider,
     Chat.Storage.Commands.EditMessage editMessage,
