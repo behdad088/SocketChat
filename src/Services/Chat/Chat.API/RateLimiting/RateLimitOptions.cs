@@ -21,7 +21,12 @@ public sealed class RateLimitOptions
 
     public JarOptions Typing { get; set; } = new() { Capacity = 10, RefillEvery = TimeSpan.FromSeconds(2) };
 
-    public IEnumerable<JarOptions> All() => [SendBurst, SendHourly, Edit, LookupMinute, LookupDaily, NewChat, Requests, Typing];
+    public JarOptions Call { get; set; } = new() { Capacity = 5, RefillEvery = TimeSpan.FromMinutes(1) };
+
+    public JarOptions CallSignal { get; set; } = new() { Capacity = 200, RefillEvery = TimeSpan.FromMilliseconds(100) };
+
+    public IEnumerable<JarOptions> All() =>
+        [SendBurst, SendHourly, Edit, LookupMinute, LookupDaily, NewChat, Requests, Typing, Call, CallSignal];
 }
 
 public sealed class JarOptions

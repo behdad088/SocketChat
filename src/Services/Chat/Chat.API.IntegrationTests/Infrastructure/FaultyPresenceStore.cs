@@ -27,7 +27,8 @@ public sealed class FaultyPresenceStore(IPresenceStore inner, ChatFaults faults)
         return inner.OnlineAmongAsync(userIds);
     }
 
-    public Task<int> ExpireConnectionsAsync(int max) => inner.ExpireConnectionsAsync(max);
+    public Task<IReadOnlyList<PresenceConnection>> ExpireConnectionsAsync(int max) =>
+        inner.ExpireConnectionsAsync(max);
 
     public Task CompleteOfflineAsync(DueOffline due) => inner.CompleteOfflineAsync(due);
 

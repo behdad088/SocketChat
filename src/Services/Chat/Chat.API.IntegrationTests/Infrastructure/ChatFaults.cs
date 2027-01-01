@@ -10,6 +10,7 @@ public sealed class ChatFaults
     private readonly ConcurrentQueue<string> _refusedCommands = new();
     private readonly ConcurrentDictionary<string, byte> _pendingCache = new();
     private readonly ConcurrentDictionary<string, byte> _publish = new();
+    private readonly ConcurrentDictionary<string, byte> _publishTimeout = new();
     private readonly ConcurrentDictionary<string, byte> _afterAdd = new();
     private readonly ConcurrentDictionary<string, byte> _correlationLookup = new();
     private readonly ConcurrentDictionary<string, byte> _presence = new();
@@ -45,6 +46,11 @@ public sealed class ChatFaults
     public void FailPublish(string conversationId) => _publish[conversationId] = 0;
 
     public bool PublishFails(string conversationId) => _publish.ContainsKey(conversationId);
+
+    // ChatEventPublisher cancels a publish the broker doesn't confirm in time, so an outage surfaces as cancellation.
+    public void TimeOutPublish(string conversationId) => _publishTimeout[conversationId] = 0;
+
+    public bool PublishTimesOut(string conversationId) => _publishTimeout.ContainsKey(conversationId);
 
     // Keyed by correlation id: the reservation lookup knows no conversation.
     public void FailCorrelationLookup(string correlationId) => _correlationLookup[correlationId] = 0;
@@ -124,6 +130,7 @@ public sealed class ChatFaults
     {
         _pendingCache.TryRemove(conversationId, out _);
         _publish.TryRemove(conversationId, out _);
+        _publishTimeout.TryRemove(conversationId, out _);
         _afterAdd.TryRemove(conversationId, out _);
     }
 

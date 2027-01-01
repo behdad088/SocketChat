@@ -7,5 +7,7 @@ public enum RateLimitedAction
     Lookup,
     NewChat,
     Request,
-    Typing
+    Typing,
+    Call,
+    CallSignal
 }

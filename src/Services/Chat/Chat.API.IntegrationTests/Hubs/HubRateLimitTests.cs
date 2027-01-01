@@ -1,3 +1,4 @@
+using Chat.API.IntegrationTests.Calls;
 using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Hubs;
 using Chat.Api.Redis;
@@ -22,7 +23,11 @@ public class HubRateLimitTests(ChatApiFixture fixture) : IAsyncLifetime
             .UseSetting("RateLimits:Edit:Capacity", "2")
             .UseSetting("RateLimits:Edit:RefillEvery", "01:00:00")
             .UseSetting("RateLimits:Typing:Capacity", "2")
-            .UseSetting("RateLimits:Typing:RefillEvery", "01:00:00"));
+            .UseSetting("RateLimits:Typing:RefillEvery", "01:00:00")
+            .UseSetting("RateLimits:Call:Capacity", "1")
+            .UseSetting("RateLimits:Call:RefillEvery", "01:00:00")
+            .UseSetting("RateLimits:CallSignal:Capacity", "1")
+            .UseSetting("RateLimits:CallSignal:RefillEvery", "01:00:00"));
         return Task.CompletedTask;
     }
 
@@ -64,6 +69,33 @@ public class HubRateLimitTests(ChatApiFixture fixture) : IAsyncLifetime
         var resent = await SendAsync(chat.SenderConnection, third);
 
         resent.MessageId.ShouldBe(sent.MessageId);
+    }
+
+    [Fact]
+    public async Task StartCall_OverTheJar_FailsRateLimited()
+    {
+        await using var chat = await fixture.ChatAsync(_host);
+        var call = await chat.SenderConnection.StartCallAsync(chat.ConversationId);
+        await chat.SenderConnection.EndAsync(call.CallId);
+
+        await chat.SenderConnection.StartCallAsync(chat.ConversationId).ShouldFailWithAsync(HubErrors.RateLimited);
+    }
+
+    [Fact]
+    public async Task Signal_OverTheJar_IsDroppedSilently()
+    {
+        await using var chat = await fixture.ChatAsync(_host);
+        var signals = chat.RecipientConnection.Record<CallSignalNotification>(nameof(IChatClient.CallSignal));
+        var call = await chat.SenderConnection.StartCallAsync(chat.ConversationId);
+        await chat.RecipientConnection.AcceptAsync(call.CallId);
+
+        // Capacity 1 with no refill: the second signal finds the jar empty.
+        await chat.SenderConnection.SignalAsync(call.CallId, CallSignalTypes.Offer, "test-first");
+        await chat.SenderConnection.SignalAsync(call.CallId, CallSignalTypes.Candidate, "test-second");
+
+        await signals.WaitForAsync(signal => signal.Payload == "test-first");
+        await Task.Delay(CallClients.SilenceWindow);
+        signals.Items.ShouldNotContain(signal => signal.Payload == "test-second");
     }
 
     [Fact]

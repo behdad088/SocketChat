@@ -228,7 +228,7 @@ public class PresenceStoreTests(ChatApiFixture fixture) : IAsyncLifetime
         await _store.ConnectAsync(NewUser(), NewConnection());
         _time.Advance(Settings.ConnectionTtl + TimeSpan.FromSeconds(1));
 
-        (await _store.ExpireConnectionsAsync(1)).ShouldBe(1);
+        (await _store.ExpireConnectionsAsync(1)).Count.ShouldBe(1);
     }
 
     [Fact]

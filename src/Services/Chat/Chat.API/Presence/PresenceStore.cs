@@ -122,19 +122,22 @@ public sealed class PresenceStore(
             return counts.Where(count => count.Live > 0).Select(count => count.UserId).ToHashSet();
         });
 
-    public Task<int> ExpireConnectionsAsync(int max) => RunAsync(async () =>
+    public Task<IReadOnlyList<PresenceConnection>> ExpireConnectionsAsync(int max) =>
+        RunAsync<IReadOnlyList<PresenceConnection>>(async () =>
     {
         var now = Now();
         var expired = await Database.SortedSetRangeByScoreAsync(
             ConnectionsKey, double.NegativeInfinity, now, take: max);
+        var connections = new List<PresenceConnection>();
         foreach (var member in expired)
         {
             var (userId, connectionId) = Split(member.ToString());
             await RemoveConnectionAsync(userId, connectionId, now);
             await Database.SortedSetRemoveAsync(ConnectionsKey, member);
+            connections.Add(new PresenceConnection(userId, connectionId));
         }
 
-        return expired.Length;
+        return connections;
     });
 
     public Task<IReadOnlyList<DueOffline>> TakeDueOfflineAsync(int max) =>

@@ -10,6 +10,8 @@ public sealed class FaultyChatEventPublisher(IChatEventPublisher inner, ChatFaul
         {
             if (faults.PublishFails(message.ConversationId))
                 throw new InvalidOperationException("test");
+            if (faults.PublishTimesOut(message.ConversationId))
+                throw new OperationCanceledException("test");
             await faults.RunBeforePublishAsync(message.ConversationId, ct);
         }
 
