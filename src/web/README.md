@@ -31,7 +31,8 @@ microphone. They run against the Docker stack, not in CI.
 3. `npm run e2e`. Set `E2E_BASE_URL` to test another address (default `http://localhost:3000`).
 
 Each user may start 5 calls a minute, refilling 1 a minute, and a run places 3 per user. Wait about three minutes
-between full runs, or a call ends with "Too many calls. Wait a moment." A failed test keeps its trace in
+between full runs, or a call ends with "Too many calls. Wait a moment." A run also looks each user up by email once,
+from a budget of 50 lookups a day. A failed test keeps its trace in
 `test-results/` (`npx playwright show-trace <file>`).
 
 ## Manual check

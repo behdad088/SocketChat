@@ -7,7 +7,8 @@ import {
   expectConnected,
   hangUpEverywhere,
   incomingCall,
-  lastCallEntry,
+  hubSocketCount,
+  newCallEntry,
   openChatWith,
   openTab,
   selectedCandidateType,
@@ -38,6 +39,7 @@ test.afterEach(async () => {
 test('completes a call and records it on both sides', async ({ browser }) => {
   const { alice, bob } = await aliceAndBob(browser)
 
+  const since = Date.now()
   await startCall(alice.page)
   await incomingCall(bob.page).getByRole('button', { name: 'Accept' }).click()
 
@@ -46,8 +48,8 @@ test('completes a call and records it on both sides', async ({ browser }) => {
   await expect.poll(() => timerSeconds(alice.page)).toBeGreaterThanOrEqual(2)
   await callPanel(alice.page).getByRole('button', { name: 'End' }).click()
 
-  await expect(lastCallEntry(alice.page)).toHaveText(/^📞 Voice call · 0:\d\d$/)
-  await expect(lastCallEntry(bob.page)).toHaveText(/^📞 Voice call · 0:\d\d$/)
+  await expect(await newCallEntry(alice.page, since)).toHaveText(/^📞 Voice call · 0:\d\d$/)
+  await expect(await newCallEntry(bob.page, since)).toHaveText(/^📞 Voice call · 0:\d\d$/)
 })
 
 test('connects through the relay when it is forced', async ({ browser }) => {
@@ -68,24 +70,26 @@ test('records a missed call when nobody answers', async ({ browser }) => {
   test.setTimeout(120_000)
   const { alice, bob } = await aliceAndBob(browser)
 
+  const since = Date.now()
   await startCall(alice.page)
   await expect(incomingCall(bob.page)).toBeVisible()
 
   await expect(callPanel(alice.page).getByRole('status')).toHaveText('No answer', { timeout: 60_000 })
   await expect(incomingCall(bob.page)).toBeHidden()
-  await expect(lastCallEntry(alice.page)).toHaveText('📞 No answer')
-  await expect(lastCallEntry(bob.page)).toHaveText('📞 Missed voice call')
+  await expect(await newCallEntry(alice.page, since)).toHaveText('📞 No answer')
+  await expect(await newCallEntry(bob.page, since)).toHaveText('📞 Missed voice call')
 })
 
 test('records a declined call', async ({ browser }) => {
   const { alice, bob } = await aliceAndBob(browser)
 
+  const since = Date.now()
   await startCall(bob.page)
   await incomingCall(alice.page).getByRole('button', { name: 'Decline' }).click()
 
   await expect(callPanel(bob.page).getByRole('status')).toHaveText('Call declined')
-  await expect(lastCallEntry(bob.page)).toHaveText('📞 Call declined')
-  await expect(lastCallEntry(alice.page)).toHaveText('📞 Declined voice call')
+  await expect(await newCallEntry(bob.page, since)).toHaveText('📞 Call declined')
+  await expect(await newCallEntry(alice.page, since)).toHaveText('📞 Declined voice call')
 })
 
 test('answers in one tab and leaves the other tab quiet', async ({ browser }) => {
@@ -110,6 +114,7 @@ test('answers in one tab and leaves the other tab quiet', async ({ browser }) =>
 test('keeps a connected call through a hub drop', async ({ browser }) => {
   const { alice, bob } = await aliceAndBob(browser)
 
+  const since = Date.now()
   await startCall(bob.page)
   await incomingCall(alice.page).getByRole('button', { name: 'Accept' }).click()
   await expectConnected(bob.page)
@@ -119,11 +124,13 @@ test('keeps a connected call through a hub drop', async ({ browser }) => {
 
   await dropHub(bob.context)
 
-  await expectConnected(bob.page)
-  await expectConnected(alice.page)
-  expect(await timerSeconds(bob.page)).toBeGreaterThanOrEqual(before)
+  // Bob's client has reconnected through the route, and both timers run past where they were, so the call outlived
+  // the rejoin without restarting.
+  await expect.poll(() => hubSocketCount(bob.context)).toBeGreaterThan(0)
+  await expect.poll(() => timerSeconds(bob.page)).toBeGreaterThan(before + 2)
+  await expect.poll(() => timerSeconds(alice.page)).toBeGreaterThan(before + 2)
 
   await callPanel(bob.page).getByRole('button', { name: 'End' }).click()
-  await expect(lastCallEntry(bob.page)).toHaveText(/^📞 Voice call · \d+:\d\d$/)
-  await expect(lastCallEntry(alice.page)).toHaveText(/^📞 Voice call · \d+:\d\d$/)
+  await expect(await newCallEntry(bob.page, since)).toHaveText(/^📞 Voice call · \d+:\d\d$/)
+  await expect(await newCallEntry(alice.page, since)).toHaveText(/^📞 Voice call · \d+:\d\d$/)
 })
