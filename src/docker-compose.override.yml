@@ -227,7 +227,6 @@ services:
       - /etc/coturn/turnserver.conf
       - --static-auth-secret=socketchat-dev-turn-secret
       - --external-ip=127.0.0.1
-      - --allowed-peer-ip=172.28.0.11
     volumes:
       - ./coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
     ports:
