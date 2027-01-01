@@ -21,6 +21,7 @@ holds up to its capacity and gets one token back at a fixed interval; an action 
 | `send-burst` | 10 | 1 s | a send with a new correlation id |
 | `send-hourly` | 200 | 18 s | the same send |
 | `edit` | 30 | 2 s | edits, deletes and reactions |
+| `typing` | 10 | 2 s | a typing signal, started or stopped; a refused one is dropped |
 | `lookup-minute` | 10 | 6 s | an email lookup, found or not |
 | `lookup-daily` | 50 | 28.8 min | the same lookup |
 | `new-chat` | 20 | 72 min | starting a conversation that doesn't exist yet |
@@ -49,4 +50,5 @@ holds up to its capacity and gets one token back at a fixed interval; an action 
 - The daily caps are a rolling day: someone who used all 20 new chats gets one back about every 72 minutes, not all
   at midnight.
 - A Redis outage turns the limits off rather than turning chat off.
-- The hub answers a refusal with `rate_limited`; REST answers `429` with `Retry-After`.
+- The hub answers a refusal with `rate_limited`, except for typing signals, which it drops; REST answers `429` with
+  `Retry-After`.

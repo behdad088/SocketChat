@@ -77,6 +77,7 @@ public sealed class RedisRateLimiter(
             RateLimitedAction.Lookup => [("lookup-minute", limits.LookupMinute), ("lookup-daily", limits.LookupDaily)],
             RateLimitedAction.NewChat => [("new-chat", limits.NewChat)],
             RateLimitedAction.Request => [("requests", limits.Requests)],
+            RateLimitedAction.Typing => [("typing", limits.Typing)],
             _ => throw new ArgumentOutOfRangeException(nameof(action), action, null)
         };
     }

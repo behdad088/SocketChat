@@ -16,6 +16,8 @@ public sealed record SetReactionRequest(string ConversationId, string MessageId,
 
 public sealed record RemoveReactionRequest(string ConversationId, string MessageId);
 
+public sealed record TypingRequest(string ConversationId, bool IsTyping);
+
 public static class ChatHubValidation
 {
     public const int MaxContentLength = 4000;
@@ -79,5 +81,13 @@ public sealed class RemoveReactionRequestValidator : AbstractValidator<RemoveRea
     {
         RuleFor(request => request.ConversationId).MustBeUppercaseUlid();
         RuleFor(request => request.MessageId).MustBeUppercaseUlid();
+    }
+}
+
+public sealed class TypingRequestValidator : AbstractValidator<TypingRequest>
+{
+    public TypingRequestValidator()
+    {
+        RuleFor(request => request.ConversationId).MustBeUppercaseUlid();
     }
 }

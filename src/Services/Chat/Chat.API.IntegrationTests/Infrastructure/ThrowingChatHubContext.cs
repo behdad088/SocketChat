@@ -54,5 +54,8 @@ public sealed class ThrowingChatHubContext : IHubContext<ChatHub, IChatClient>
 
         public Task SettingsUpdated(SettingsNotification notification) =>
             throw new InvalidOperationException("Test hub context.");
+
+        public Task TypingChanged(TypingNotification notification) =>
+            throw new InvalidOperationException("Test hub context.");
     }
 }

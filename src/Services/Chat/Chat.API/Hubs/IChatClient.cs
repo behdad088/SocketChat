@@ -15,4 +15,6 @@ public interface IChatClient
     Task ReadReceipt(ReadReceiptNotification notification);
 
     Task SettingsUpdated(SettingsNotification notification);
+
+    Task TypingChanged(TypingNotification notification);
 }

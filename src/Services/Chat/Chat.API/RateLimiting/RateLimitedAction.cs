@@ -6,5 +6,6 @@ public enum RateLimitedAction
     Edit,
     Lookup,
     NewChat,
-    Request
+    Request,
+    Typing
 }
