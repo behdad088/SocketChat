@@ -22,6 +22,21 @@ export interface ChannelItemDto {
   latest_message_body: string | null
   unread_count: number
   peer_last_read_message_id: string | null
+  latest_call: LatestCallDto | null
+}
+
+export type MessageKind = 'text' | 'call'
+
+export interface CallDto {
+  call_id: string
+  outcome: string
+  duration_seconds: number | null
+}
+
+export interface LatestCallDto {
+  caller_id: string
+  outcome: string
+  duration_seconds: number | null
 }
 
 export interface ChannelPage {
@@ -58,6 +73,8 @@ export interface MessageDto {
   is_edited: boolean
   is_deleted: boolean
   deleted_at: string | null
+  kind: MessageKind
+  call?: CallDto
 }
 
 export interface MessagePage {
@@ -72,6 +89,8 @@ export interface PendingMessageDto {
   content: string
   replied_to: string | null
   created_at: string
+  kind: MessageKind
+  call?: CallDto
 }
 
 export interface UserLookupDto {
@@ -123,6 +142,14 @@ export interface ChatMessageNotification {
   isEdited: boolean
   isDeleted: boolean
   deletedAt: string | null
+  kind: MessageKind
+  call?: CallNotification | null
+}
+
+export interface CallNotification {
+  callId: string
+  outcome: string
+  durationSeconds: number | null
 }
 
 export interface MessageProcessedNotification {

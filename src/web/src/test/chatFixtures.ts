@@ -21,6 +21,7 @@ export function channelDto(overrides: Partial<ChannelItemDto> & { conversation_i
     latest_message_body: 'Hello',
     unread_count: 0,
     peer_last_read_message_id: null,
+    latest_call: null,
     ...overrides,
   }
 }
@@ -43,6 +44,7 @@ export function messageDto(n: number, overrides: Partial<MessageDto> = {}): Mess
     is_edited: false,
     is_deleted: false,
     deleted_at: null,
+    kind: 'text',
     ...overrides,
   }
 }
@@ -61,6 +63,7 @@ export function received(n: number, overrides: Partial<ChatMessageNotification> 
     isEdited: false,
     isDeleted: false,
     deletedAt: null,
+    kind: 'text',
     ...overrides,
   }
 }

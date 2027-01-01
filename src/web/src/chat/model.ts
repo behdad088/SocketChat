@@ -21,6 +21,19 @@ export interface Channel {
   lastMessageId: string | null
   lastMessageAt: string | null
   latestMessageBody: string | null
+  latestCall: LatestCall | null
+}
+
+export interface CallInfo {
+  callId: string
+  outcome: string
+  durationSeconds: number | null
+}
+
+export interface LatestCall {
+  callerId: string
+  outcome: string
+  durationSeconds: number | null
 }
 
 // sending: invoke not answered; pending: accepted, not saved yet; saved: persisted.
@@ -42,6 +55,7 @@ export interface Message {
   isEdited: boolean
   isDeleted: boolean
   reactions: Reaction[]
+  call: CallInfo | null
   status: MessageStatus
   correlationId?: string
   failureReason?: string

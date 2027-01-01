@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { callText } from '../call/callText.ts'
 import { formatListTime } from '../format.ts'
 import type { Channel } from '../model.ts'
 import { useChatStore } from '../store/chatStore.ts'
@@ -18,6 +19,8 @@ function ChatListRow({ channel, active, now }: ChatListRowProps) {
   // The open chat's count clears when it is marked read; showing it meanwhile would only flicker.
   const unread = active ? 0 : channel.unreadCount
   const typing = useChatStore((store) => store.peerTyping[channel.conversationId] === true && !peer.isDeleted)
+  const me = useChatStore((store) => store.me)
+  const call = channel.latestCall ? callText(channel.latestCall, channel.latestCall.callerId === me) : null
 
   return (
     <li className={`chat-row${active ? ' chat-row--active' : ''}`}>
@@ -35,6 +38,8 @@ function ChatListRow({ channel, active, now }: ChatListRowProps) {
           <span className="chat-row-bottom">
             {typing ? (
               <span className="chat-row-preview chat-row-preview--typing">typing…</span>
+            ) : call ? (
+              <span className={`chat-row-preview${call.missed ? ' chat-row-preview--missed' : ''}`}>{call.text}</span>
             ) : (
               <span className="chat-row-preview">{channel.latestMessageBody ?? ''}</span>
             )}

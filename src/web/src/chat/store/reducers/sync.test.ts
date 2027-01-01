@@ -79,7 +79,7 @@ describe('synced', () => {
           new_messages: [messageDto(2), messageDto(3)],
           changed_messages: [messageDto(1, { revision_id: messageId(90), content: 'Changed', is_edited: true })],
           pending_messages: [
-            { id: messageId(4), conversation_id: 'C1', sender_id: 'peer-C1', content: 'Pending', replied_to: null, created_at: '2026-12-30T10:00:04Z' },
+            { id: messageId(4), conversation_id: 'C1', sender_id: 'peer-C1', content: 'Pending', replied_to: null, created_at: '2026-12-30T10:00:04Z', kind: 'text' },
           ],
         }),
       ],
@@ -97,7 +97,7 @@ describe('synced', () => {
       conversations: [
         ok({
           pending_messages: [
-            { id: messageId(3), conversation_id: 'C1', sender_id: 'peer-C1', content: 'Late', replied_to: null, created_at: '2026-12-30T10:00:03Z' },
+            { id: messageId(3), conversation_id: 'C1', sender_id: 'peer-C1', content: 'Late', replied_to: null, created_at: '2026-12-30T10:00:03Z', kind: 'text' },
           ],
         }),
       ],
@@ -203,5 +203,32 @@ describe('unconfirmed sends', () => {
 describe('settingsUpdated', () => {
   it('sets read receipts', () => {
     expect(settingsUpdated({ ...emptyChatData, readReceipts: true }, { readReceipts: false }).readReceipts).toBe(false)
+  })
+})
+
+describe('synced with call entries', () => {
+  it('keeps the call on a pending entry', () => {
+    const { state } = synced(loaded([1]), {
+      conversations: [
+        ok({
+          pending_messages: [
+            {
+              id: messageId(2),
+              conversation_id: 'C1',
+              sender_id: 'peer-C1',
+              content: '',
+              replied_to: null,
+              created_at: '2026-12-30T10:00:02Z',
+              kind: 'call',
+              call: { call_id: 'call-1', outcome: 'busy', duration_seconds: null },
+            },
+          ],
+        }),
+      ],
+    })
+
+    const held = state.messages.C1.byId[messageId(2)]
+    expect(held.status).toBe('pending')
+    expect(held.call?.outcome).toBe('busy')
   })
 })

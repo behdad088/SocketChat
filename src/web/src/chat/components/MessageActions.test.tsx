@@ -28,6 +28,7 @@ function message(overrides: Partial<Message> = {}): Message {
     isEdited: false,
     isDeleted: false,
     reactions: [],
+    call: null,
     status: 'saved',
     ...overrides,
   }
