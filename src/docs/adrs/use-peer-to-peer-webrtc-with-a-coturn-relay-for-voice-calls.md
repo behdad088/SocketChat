@@ -46,13 +46,17 @@ Calls are peer-to-peer WebRTC. The signalling goes over ChatHub. A self-hosted c
 - **Relay limits:**
   - coturn refuses to relay to private, loopback and link-local addresses, so a relay user can't reach devices on the
     server's network;
+  - it relays UDP only (`no-tcp-relay`); otherwise anyone holding a credential could open TCP connections from the
+    server to any host;
   - the relay ports are 49160–49200 UDP, enough for about 20 simultaneous relayed calls.
-- **Local development:**
-  - coturn advertises `127.0.0.1` as its external address, and Docker publishes the ports;
-  - coturn translates that address back to its container address before it applies the peer rules, so coturn has a
-    fixed address on the `backend` network (172.28.0.11), and the local settings allow only that one address as a
-    peer;
-  - a relay-only call between two tabs on one laptop then connects.
+- **Coturn's own address.** coturn rewrites any peer address on its `external-ip`, on any port, to its own relay
+  address before it applies the peer rules.
+  - When both sides relay through it, each peer is the other's relay address, so it comes out as coturn's container
+    address.
+  - coturn therefore has a fixed address on the `backend` network (172.28.0.11), and `turnserver.conf` allows that
+    one address as a peer, in every environment.
+- **Local development:** coturn advertises `127.0.0.1` as its external address, and Docker publishes the ports. A
+  relay-only call between two tabs on one laptop then connects.
 
 ### Alternatives considered
 
@@ -84,12 +88,18 @@ Calls are peer-to-peer WebRTC. The signalling goes over ChatHub. A self-hosted c
 ### Deploying on a home server
 
 - Forward 3478 UDP and TCP, and 49160–49200 UDP, from the router to the server.
-- Set coturn's `external-ip` to the public IP, or to `<public IP>/<server LAN IP>`, and drop the local-only
-  `--allowed-peer-ip`.
+- Set coturn's `external-ip` to the public IP, or to `<public IP>/172.28.0.11`. With Docker's bridge network, the
+  private half is the address coturn relays on, not the server's LAN address. Keep `allowed-peer-ip=172.28.0.11` in
+  `turnserver.conf`: without it, calls where both sides relay fail.
 - Replace `socketchat-dev-turn-secret` in both coturn and Chat.API (`Turn__Secret`), and set `Turn__StunUrls` and
   `Turn__TurnUrls` to the public host name.
-- **Home Wi-Fi to mobile data.** When a family member on the home Wi-Fi calls one on mobile data through the relay,
-  coturn must reach the Wi-Fi device. That works if the router supports hairpin NAT. Otherwise, allow only the home
-  subnet with `allowed-peer-ip`. That lets any authenticated relay user reach that subnet.
+- **Home Wi-Fi to mobile data.**
+  - The Wi-Fi device's public address is also the server's public IP, so coturn rewrites it to its own address and
+    never reaches the device through the router.
+  - What matters is that the Wi-Fi device can reach coturn at the public host name. Then it relays too, and the call
+    connects relay to relay. That needs hairpin NAT on the router, or local DNS that points the host name at the
+    server.
+  - The other way is `allowed-peer-ip` for the home subnet only, which lets coturn reach the devices' own addresses.
+    That lets any authenticated relay user reach that subnet.
 - **TURN over TLS on 443** (`turns:`) is a follow-up, for networks that allow nothing but HTTPS.
 - Browsers allow the microphone only on HTTPS pages (or `localhost`).
