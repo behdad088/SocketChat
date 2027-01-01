@@ -46,6 +46,8 @@ var app = builder.Build();
 
 if (!app.Services.GetRequiredService<IOptions<WebPushOptions>>().Value.IsConfigured)
     app.Logger.LogWarning("WebPush is not configured: browser notifications are off");
+if (!app.Services.GetRequiredService<IOptions<TurnOptions>>().Value.IsConfigured)
+    app.Logger.LogWarning("TURN is not configured: voice calls are off");
 
 if (app.Environment.IsDevelopment())
 {

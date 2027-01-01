@@ -41,14 +41,24 @@ Calls are peer-to-peer WebRTC. The signalling goes over ChatHub. A self-hosted c
   - password base64(HMAC-SHA1(secret, username)).
 
   coturn checks them with `use-auth-secret` and a shared `static-auth-secret`, so no user database is shared.
-  Credentials last 12 h, longer than any call, because coturn also checks the expiry when an allocation is refreshed.
+  coturn checks the expiry when an allocation is created, so credentials last 12 h: longer than any call, including
+  the new allocations an ICE restart makes.
   Strangers can't use the relay without credentials from an authenticated user.
 - **Relay limits:**
   - coturn refuses to relay to private, loopback and link-local addresses, so a relay user can't reach devices on the
-    server's network;
+    server's network. It also refuses the special-purpose, documentation and reserved ranges, and the IPv6 forms that
+    carry an IPv4 address (`::ffff:0:0/96`, NAT64's `64:ff9b::/96`), which could otherwise reach a private IPv4 address.
+    A bare `denied-peer-ip=::` must not be added: coturn 4.7.0 matches every IPv4 peer against it;
   - it relays UDP only (`no-tcp-relay`); otherwise anyone holding a credential could open TCP connections from the
     server to any host;
-  - the relay ports are 49160–49200 UDP, enough for about 20 simultaneous relayed calls.
+  - the relay ports are 49160–49260 UDP, one per allocation;
+  - a browser allocates once per TURN URL per network interface on every ICE attempt, and Chrome keeps the earlier
+    attempts' allocations until the call ends. Measured in a forced-relay call with four ICE restarts: 5 allocations per
+    side per attempt on a laptop with extra network adapters, so the fourth restart needed 25. A phone on one network makes 2, one per TURN URL;
+  - each user may hold 30 allocations at once (`user-quota`, one troubled call with its four restarts and some room),
+    all users together 100 (`total-quota`, matching the port range), and each session moves at most 64000 bytes/s
+    (`max-bps`, about 8× Opus voice). These also bound allocations chained through coturn's own address, which stays
+    allowed as a peer.
 - **Coturn's own address.** coturn rewrites any peer address on its `external-ip`, on any port, to its own relay
   address before it applies the peer rules.
   - When both sides relay through it, each peer is the other's relay address, so it comes out as coturn's container
@@ -118,7 +128,8 @@ Every key expires after 6 h at the latest, so a bug can never leave a user busy 
 
 ### Deploying on a home server
 
-- Forward 3478 UDP and TCP, and 49160–49200 UDP, from the router to the server.
+- Forward 3478 UDP and TCP, and 49160–49260 UDP, from the router to the server. If you widen the port range, raise
+  `total-quota` with it.
 - Set coturn's `external-ip` to the public IP, or to `<public IP>/172.28.0.11`. With Docker's bridge network, the
   private half is the address coturn relays on, not the server's LAN address. Keep `allowed-peer-ip=172.28.0.11` in
   `turnserver.conf`: without it, calls where both sides relay fail.
