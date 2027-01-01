@@ -5,6 +5,7 @@ import { chatApi } from '../api/chatApi.ts'
 import { createChatHub } from '../api/hubClient.ts'
 import { startChatSession } from '../session/chatSession.ts'
 import { useChatStore } from '../store/chatStore.ts'
+import CallReturnBar from './CallReturnBar.tsx'
 import ChatList from './ChatList.tsx'
 import ChatMain from './ChatMain.tsx'
 import SettingsMenu from './SettingsMenu.tsx'
@@ -34,6 +35,7 @@ function ChatLayout() {
   return (
     <div className={`chat-layout${openConversationId ? ' chat-layout--conversation' : ''}`}>
       <aside className="chat-sidebar">
+        <CallReturnBar />
         <header className="chat-sidebar-header">
           <h1>Chats</h1>
           <SettingsMenu />

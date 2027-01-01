@@ -511,6 +511,35 @@ describe('calls in the session', () => {
     expect(hub.rejoinCall).toHaveBeenCalledWith({ callId: 'CALL1' })
   })
 
+  const restart = async (hub: Awaited<ReturnType<typeof start>>) => {
+    vi.mocked(hub.start).mockResolvedValue(undefined)
+    hub.emit('connectionChanged', 'disconnected')
+    window.dispatchEvent(new Event('online'))
+    await vi.waitFor(() => expect(hub.start).toHaveBeenCalledTimes(2))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+
+  it('rejoins the call after the session starts again', async () => {
+    const hub = await start()
+    useChatStore.setState({ call: boundCall })
+
+    await restart(hub)
+
+    await vi.waitFor(() => expect(hub.rejoinCall).toHaveBeenCalledWith({ callId: 'CALL1' }))
+  })
+
+  it.each<[string, ActiveCall | null]>([
+    ['no call', null],
+    ['an ended call', { ...boundCall, phase: 'ended' }],
+  ])('does not rejoin after a restart with %s', async (_, held) => {
+    const hub = await start()
+    useChatStore.setState({ call: held })
+
+    await restart(hub)
+
+    expect(hub.rejoinCall).not.toHaveBeenCalled()
+  })
+
   it('ends the call locally when the rejoin finds it gone', async () => {
     const hub = await start()
     vi.mocked(hub.rejoinCall).mockRejectedValueOnce(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ActiveCall, CallProblem } from '../model.ts'
 import { activeCall } from '../../test/chatFixtures.ts'
-import { callStatusText, problemText } from './callStatus.ts'
+import { callStatusText, problemText, shownCall } from './callStatus.ts'
 
 describe('callStatusText', () => {
   it.each<[string, Partial<ActiveCall>, number, string]>([
@@ -39,5 +39,25 @@ describe('problemText', () => {
     ['failed', 'Call failed.'],
   ])('%s', (problem, expected) => {
     expect(problemText(problem)).toBe(expected)
+  })
+})
+
+describe('shownCall', () => {
+  it('shows no call without one', () => {
+    expect(shownCall(null)).toBeNull()
+  })
+
+  it('leaves a call that is only ringing in to the incoming-call view', () => {
+    expect(shownCall(activeCall({ direction: 'incoming', phase: 'ringing', bound: false, connectedAt: null }))).toBeNull()
+  })
+
+  it('shows a ringing call this tab is answering', () => {
+    const call = activeCall({ direction: 'incoming', phase: 'ringing', bound: true, connectedAt: null })
+    expect(shownCall(call)).toBe(call)
+  })
+
+  it('shows an outgoing call', () => {
+    const call = activeCall({ phase: 'calling', connectedAt: null })
+    expect(shownCall(call)).toBe(call)
   })
 })

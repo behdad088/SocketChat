@@ -1,27 +1,17 @@
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { callController } from '../call/callController.ts'
-import { callStatusText } from '../call/callStatus.ts'
+import { callStatusText, shownCall } from '../call/callStatus.ts'
 import { useChatStore } from '../store/chatStore.ts'
 import Avatar from './Avatar.tsx'
-
-const TICK_MS = 1_000
+import { useCallClock } from './useCallClock.ts'
 
 function CallPanel() {
-  const call = useChatStore((store) => store.call)
+  const call = useChatStore((store) => shownCall(store.call))
   const peer = useChatStore((store) => (store.call ? store.channels[store.call.conversationId]?.peer : undefined))
-  const [now, setNow] = useState(() => Date.now())
+  const now = useCallClock(call)
 
-  const connected = call?.phase === 'connected'
-  useEffect(() => {
-    if (!connected) return
-    setNow(Date.now())
-    const timer = window.setInterval(() => setNow(Date.now()), TICK_MS)
-    return () => window.clearInterval(timer)
-  }, [connected])
-
-  // The incoming-call view covers a call that is only ringing in this tab.
-  if (!call || (call.direction === 'incoming' && call.phase === 'ringing' && !call.bound)) return null
+  if (!call) return null
+  const connected = call.phase === 'connected'
 
   const name = peer ? (peer.isDeleted ? 'Deleted user' : peer.displayName) : 'Unknown caller'
   const ended = call.phase === 'ended'
@@ -32,7 +22,7 @@ function CallPanel() {
       <Avatar name={name} seed={call.peerId} />
       <div className="chat-call-panel-title">
         <Link to={`/c/${call.conversationId}`}>{name}</Link>
-        <p role={ticking ? 'timer' : 'status'}>{callStatusText(call, connected ? now : Date.now())}</p>
+        <p role={ticking ? 'timer' : 'status'}>{callStatusText(call, now)}</p>
       </div>
       {!ended && (
         <div className="chat-call-panel-actions">

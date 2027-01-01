@@ -87,6 +87,11 @@ function toIceServers(dto: IceServersDto): RTCIceServer[] {
   return dto.ice_servers.map(({ urls, username, credential }) => ({ urls, username, credential }))
 }
 
+function acceptProblem(error: unknown): CallProblem {
+  const code = hubErrorCode(error)
+  return code === 'rate_limited' || code === 'unavailable' ? code : 'failed'
+}
+
 function startProblem(error: unknown): CallProblem {
   const code = hubErrorCode(error)
   return code === 'busy' || code === 'rate_limited' ? code : 'failed'
@@ -204,11 +209,27 @@ export function createCallController(deps: CallControllerDeps): CallController {
   }
   const ringingIn = (call: ActiveCall | null) =>
     call?.direction === 'incoming' && call.phase === 'ringing' && !call.bound ? call : null
+  // The call id notified as "Unknown caller", renamed once its chat loads while it still rings in a hidden tab.
+  let unnamed: string | null = null
+  const renameNotification = (call: ActiveCall | null, channels: ChatData['channels']) => {
+    if (!unnamed) return
+    const ringing = ringingIn(call)
+    if (ringing?.callId !== unnamed) {
+      unnamed = null
+      return
+    }
+    const peer = channels[ringing.conversationId]?.peer
+    if (!peer || document.visibilityState !== 'hidden') return
+    unnamed = null
+    notifier.incoming(ringing.conversationId, peer.displayName)
+  }
   const unsubscribe = useChatStore.subscribe((store, previous) => {
-    if (store.call === previous.call) return
-    updateTones(store.call)
-    const stopped = ringingIn(previous.call)
-    if (stopped && ringingIn(store.call)?.callId !== stopped.callId) notifier.close(stopped.conversationId)
+    if (store.call !== previous.call) {
+      updateTones(store.call)
+      const stopped = ringingIn(previous.call)
+      if (stopped && ringingIn(store.call)?.callId !== stopped.callId) notifier.close(stopped.conversationId)
+    }
+    renameNotification(store.call, store.channels)
   })
 
   return {
@@ -289,11 +310,13 @@ export function createCallController(deps: CallControllerDeps): CallController {
       apply(callAnswering)
       try {
         await hub.acceptCall({ callId })
-      } catch {
+      } catch (error) {
         if (mine !== attempt) return
         releaseMedia()
-        clear(callId)
-        return
+        if (hubErrorCode(error) === 'not_found') return clear(callId)
+        // The call still rings for the caller, so a decline stops it when the hub can still send.
+        void hub.declineCall({ callId }).catch(() => {})
+        return fail(acceptProblem(error))
       }
       if (stale()) return
       startEngine('callee', callId, media.value)
@@ -323,6 +346,7 @@ export function createCallController(deps: CallControllerDeps): CallController {
       if (document.visibilityState === 'hidden') {
         const peer = useChatStore.getState().channels[conversationId]?.peer
         notifier.incoming(conversationId, peer ? peer.displayName : 'Unknown caller')
+        if (!peer) unnamed = callId
       }
       setTimer(CLIENT_RING_TIMEOUT_MS, () => {
         const call = held()
@@ -393,6 +417,8 @@ export function createCallController(deps: CallControllerDeps): CallController {
       releaseMedia()
       unsubscribe()
       tones.stop()
+      const ringing = ringingIn(held())
+      if (ringing) notifier.close(ringing.conversationId)
       useChatStore.setState({ call: null })
     },
   }
