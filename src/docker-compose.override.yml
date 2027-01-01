@@ -160,6 +160,10 @@ services:
       - WebPush__PublicKey=BBxNNCn0GIVASYhS2vtsO4Gg_0AJK6ldyVCWhoMP2s0kFDjGofwlOTGj7DJK3KN7JVtt_tVkBhUtHT4IVw1N81o
       - WebPush__PrivateKey=p8AGALbnpj_RoWU5W-tvRO5rVuc6tVkJlXJB80yEO_0
       - WebPush__Subject=mailto:test@test.com
+      - Turn__Secret=socketchat-dev-turn-secret
+      - Turn__StunUrls__0=stun:localhost:3478
+      - Turn__TurnUrls__0=turn:localhost:3478?transport=udp
+      - Turn__TurnUrls__1=turn:localhost:3478?transport=tcp
     depends_on:
       chatDb:
         condition: service_healthy
@@ -213,6 +217,23 @@ services:
       - ${HOME}/.microsoft/usersecrets:/home/app/.microsoft/usersecrets:ro
       - ${HOME}/.aspnet/https:/home/app/.aspnet/https:ro
       - ./certificates:/app/certificates
+
+  coturn:
+    container_name: coturn
+    restart: unless-stopped
+    # A local-only secret and relay settings; a deployment sets its own secret and its public external-ip.
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --static-auth-secret=socketchat-dev-turn-secret
+      - --external-ip=127.0.0.1
+      - --allowed-peer-ip=172.28.0.11
+    volumes:
+      - ./coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "49160-49200:49160-49200/udp"
 
   web:
     container_name: web

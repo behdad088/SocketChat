@@ -1,4 +1,5 @@
 using Chat.Api.Authentication;
+using Chat.Api.Calls;
 using Chat.Api.Configurations;
 using Chat.Api.Hubs;
 using Chat.Api.Messaging;
@@ -34,6 +35,7 @@ builder.Services.AddChatRateLimits(builder.Configuration);
 builder.Services.AddChatHub();
 builder.Services.AddChatPresence(builder.Configuration);
 builder.Services.AddChatPush(builder.Configuration);
+builder.Services.AddChatCalls(builder.Configuration);
 builder.Services.AddChatMessaging(builder.Configuration);
 builder.Services.AddChatAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddDefaultHealthChecks()
