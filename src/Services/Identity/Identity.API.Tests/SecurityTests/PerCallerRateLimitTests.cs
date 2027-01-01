@@ -142,6 +142,20 @@ public class PerCallerRateLimitTests(IdentityApiSpecification specification) : I
             .StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
     }
 
+    [Fact]
+    public async Task PasswordGrant_WithAMalformedMultipartForm_Returns400InvalidRequest()
+    {
+        using var client = Client("10.0.1.20");
+        using var content = new StringContent("test");
+        content.Headers.ContentType = new MediaTypeHeaderValue("multipart/form-data");
+
+        using var response = await client.PostAsync("/connect/token", content);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("error").GetString().ShouldBe("invalid_request");
+    }
+
     private HttpClient Client(string remoteIp)
     {
         var client = _factory.CreateClient(new WebApplicationFactoryClientOptions

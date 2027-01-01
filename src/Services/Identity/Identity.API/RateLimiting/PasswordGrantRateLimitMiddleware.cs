@@ -10,7 +10,18 @@ public sealed class PasswordGrantRateLimitMiddleware(RequestDelegate next, Login
             request.HasFormContentType)
         {
             // ReadFormAsync keeps the parsed form on the request, where Duende reads it again.
-            var form = await request.ReadFormAsync(context.RequestAborted);
+            IFormCollection form;
+            try
+            {
+                form = await request.ReadFormAsync(context.RequestAborted);
+            }
+            catch (Exception exception) when (exception is InvalidDataException or BadHttpRequestException)
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await context.Response.WriteAsJsonAsync(new { error = "invalid_request" }, context.RequestAborted);
+                return;
+            }
+
             if (form["grant_type"] == "password" && !loginNames.TryTake(LoginNameScope.SignIn, form["username"]))
             {
                 context.Response.StatusCode = StatusCodes.Status429TooManyRequests;

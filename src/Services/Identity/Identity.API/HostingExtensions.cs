@@ -90,18 +90,16 @@ internal static class HostingExtensions
         builder.Services.AddScoped<IAccountService, AccountService>();
         builder.Services.AddScoped<ExternalUserProvisioner>();
 
-        builder.Services.AddAuthentication()
-            .AddGoogle(options =>
-            {
-                options.SignInScheme = IdentityServerConstants.ExternalCookieAuthenticationScheme;
-
-                // register your IdentityServer with Google at https://console.developers.google.com
-                // enable the Google+ API
-                // set the redirect URI to https://localhost:5001/signin-google
-                options.ClientId = "copy client ID from Google here";
-                options.ClientSecret = "copy client secret from Google here";
-                options.ClaimActions.MapJsonKey(JwtClaimTypes.EmailVerified, "email_verified");
-            });
+        var google = builder.Configuration.GetSection("Authentication:Google");
+        if (!string.IsNullOrEmpty(google["ClientId"]) && !string.IsNullOrEmpty(google["ClientSecret"]))
+            builder.Services.AddAuthentication()
+                .AddGoogle(options =>
+                {
+                    options.SignInScheme = IdentityServerConstants.ExternalCookieAuthenticationScheme;
+                    options.ClientId = google["ClientId"]!;
+                    options.ClientSecret = google["ClientSecret"]!;
+                    options.ClaimActions.MapJsonKey(JwtClaimTypes.EmailVerified, "email_verified");
+                });
 
         return builder.Build();
     }
