@@ -7,6 +7,7 @@ import { DELETED_TEXT } from '../store/reducers/messages.ts'
 import type { Tick } from '../store/selectors.ts'
 import EditMessage from './EditMessage.tsx'
 import MessageActions from './MessageActions.tsx'
+import ReplyQuote from './ReplyQuote.tsx'
 import { useDismiss } from './useDismiss.ts'
 
 const LONG_PRESS_MS = 500
@@ -37,10 +38,11 @@ interface MessageBubbleProps {
   own: boolean
   tick: Tick
   onRetry(correlationId: string): void
+  onReply(message: Message): void
   onError(text: string): void
 }
 
-function MessageBubble({ message, own, tick, onRetry, onError }: MessageBubbleProps) {
+function MessageBubble({ message, own, tick, onRetry, onReply, onError }: MessageBubbleProps) {
   const me = useChatStore((store) => store.me)
   const edit = useChatStore((store) => store.edit)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -82,6 +84,9 @@ function MessageBubble({ message, own, tick, onRetry, onError }: MessageBubblePr
           onPointerCancel={cancelPress}
           onContextMenu={(event) => pressTimer.current !== null && event.preventDefault()}
         >
+          {message.repliedTo && !message.isDeleted && (
+            <ReplyQuote conversationId={message.conversationId} messageId={message.repliedTo} />
+          )}
           {editing ? (
             <EditMessage initial={message.content} onSave={save} onCancel={() => setEditing(false)} />
           ) : (
@@ -103,6 +108,7 @@ function MessageBubble({ message, own, tick, onRetry, onError }: MessageBubblePr
             open={menuOpen}
             onOpenChange={setMenuOpen}
             onEdit={() => setEditing(true)}
+            onReply={() => onReply(message)}
             onError={onError}
           />
         )}

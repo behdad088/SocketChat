@@ -18,6 +18,7 @@ const entry: OutboxEntry = {
   tempId: 'local:corr-1',
   messageId: null,
   startedAt: Date.parse('2026-12-30T12:00:00Z'),
+  repliedTo: null,
 }
 
 const accepted = { messageId: messageId(7), createdAt: '2026-12-30T12:00:01Z' }
@@ -39,6 +40,14 @@ describe('sendStarted', () => {
     const state = sendStarted(sendStarted(base, first), second)
 
     expect(state.messages.C1.order).toEqual([first.tempId, second.tempId])
+  })
+})
+
+describe('sendStarted with a reply', () => {
+  it('sendStarted shows the reply on the local message', () => {
+    const state = sendStarted(base, { ...entry, repliedTo: messageId(1) })
+
+    expect(state.messages.C1.byId['local:corr-1'].repliedTo).toBe(messageId(1))
   })
 })
 

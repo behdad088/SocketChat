@@ -36,6 +36,7 @@ export interface Message {
   conversationId: string
   senderId: string
   content: string
+  repliedTo: string | null
   createdAt: string
   revisionId: string | null
   isEdited: boolean
@@ -60,6 +61,7 @@ export interface OutboxEntry {
   tempId: string
   messageId: string | null
   startedAt: number
+  repliedTo: string | null
 }
 
 export interface ListPage {
@@ -80,6 +82,8 @@ export interface ChatData {
   messages: Record<string, ConversationMessages>
   outbox: Record<string, OutboxEntry>
   processed: Record<string, ProcessedStatus>
+  // Originals of replies that aren't in the loaded history, by message id.
+  quoted: Record<string, Message | 'missing' | 'failed'>
   // Conversations whose peer is typing right now.
   peerTyping: Record<string, true>
 }
@@ -97,5 +101,6 @@ export const emptyChatData: ChatData = {
   messages: {},
   outbox: {},
   processed: {},
+  quoted: {},
   peerTyping: {},
 }

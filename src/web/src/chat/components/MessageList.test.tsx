@@ -1,7 +1,9 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ChatHub } from '../api/hubClient.ts'
 import { emptyChatData } from '../model.ts'
+import { setChatHub } from '../store/chatStore.ts'
 import { channelLoaded } from '../store/reducers/channels.ts'
 import { historyLoaded } from '../store/reducers/messages.ts'
 import { sendFailed, sendStarted } from '../store/reducers/outbox.ts'
@@ -65,6 +67,7 @@ describe('MessageList', () => {
       tempId: 'local:corr-1',
       messageId: null,
       startedAt: Date.now(),
+      repliedTo: null,
     })
     const state = sendFailed(started, 'corr-1', 'rate_limited')
     seedChat({ channels: state.channels, messages: state.messages, outbox: state.outbox })
@@ -72,6 +75,30 @@ describe('MessageList', () => {
 
     expect(screen.getByText("You're sending messages too fast.", { exact: false })).toBeDefined()
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined()
+  })
+
+  it('sends a reply to the message picked from its menu', async () => {
+    const sendMessage = vi.fn().mockResolvedValue({ messageId: messageId(7), createdAt: '2026-12-30T12:00:00Z' })
+    const hub = { typing: vi.fn().mockResolvedValue(undefined), sendMessage } as unknown as ChatHub
+    setChatHub(hub)
+    seed()
+    render(
+      <MemoryRouter initialEntries={['/c/C1']}>
+        <Routes>
+          <Route path="/c/:conversationId" element={<Conversation />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    const row = screen.getByText('Edited by the peer').closest('li') as HTMLElement
+    fireEvent.click(within(row).getByRole('button', { name: 'Message options' }))
+    fireEvent.click(within(row).getByRole('menuitem', { name: 'Reply' }))
+    const box = screen.getByRole('textbox', { name: 'Message' })
+    fireEvent.change(box, { target: { value: 'Test reply' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ content: 'Test reply', repliedTo: messageId(2) }))
+    expect(screen.queryByRole('button', { name: 'Cancel reply' })).toBeNull()
+    setChatHub(null)
   })
 
   it('shows a deleted peer as Deleted user and disables the composer', () => {

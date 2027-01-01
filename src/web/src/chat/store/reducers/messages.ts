@@ -14,6 +14,7 @@ import type {
   MessageStatus,
   ProcessedStatus,
 } from '../../model.ts'
+import { quoteUpdated } from './quotes.ts'
 import { compareIds } from '../../ulid.ts'
 
 export const LOCAL_ID_PREFIX = 'local:'
@@ -35,6 +36,7 @@ export function toMessage(
       conversationId: dto.conversationId,
       senderId: dto.senderId,
       content: dto.content,
+      repliedTo: dto.repliedTo,
       createdAt: dto.createdAt,
       revisionId: dto.revisionId,
       isEdited: dto.isEdited,
@@ -49,6 +51,7 @@ export function toMessage(
     conversationId: dto.conversation_id,
     senderId: dto.sender_id,
     content: dto.content,
+    repliedTo: dto.replied_to,
     createdAt: dto.created_at,
     revisionId: saved?.revision_id ?? null,
     isEdited: saved?.is_edited ?? false,
@@ -187,7 +190,8 @@ export const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as c
 export const DELETED_TEXT = 'This message was deleted'
 
 // Every edit, delete and reaction mints a new revision id; ULID order says which one is newer.
-export function messageUpdated(state: ChatData, notification: ChatMessageNotification): ChatData {
+export function messageUpdated(current: ChatData, notification: ChatMessageNotification): ChatData {
+  const state = quoteUpdated(current, toMessage(notification, 'saved'))
   const held = state.messages[notification.conversationId]?.byId[notification.id]
   if (!held || !notification.revisionId) return state
   if (held.revisionId && compareIds(notification.revisionId, held.revisionId) <= 0) return state

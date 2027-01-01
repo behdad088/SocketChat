@@ -1,5 +1,10 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { emptyChatData } from '../model.ts'
+import { useChatStore } from '../store/chatStore.ts'
+import { channelLoaded } from '../store/reducers/channels.ts'
+import { historyLoaded } from '../store/reducers/messages.ts'
+import { channelDto, messageDto, messageId, received, seedChat } from '../../test/chatFixtures.ts'
 import Composer from './Composer.tsx'
 
 vi.mock('./EmojiPanel.tsx', () => ({
@@ -157,6 +162,52 @@ describe('Composer', () => {
     fireEvent.keyDown(input(), { key: 'Enter' })
 
     expect(onTextChange).not.toHaveBeenCalledWith('')
+  })
+
+  describe('replying', () => {
+    const target = () => {
+      const withChannel = channelLoaded({ ...emptyChatData, me: 'me' }, channelDto({ conversation_id: 'C1' }))
+      const state = historyLoaded(withChannel, 'C1', { messages: [messageDto(2, { content: 'Theirs' })], next_before: null }, true)
+      seedChat({ channels: state.channels, messages: state.messages })
+      return state.messages.C1.byId[messageId(2)]
+    }
+
+    it('shows the reply bar and cancels it with the button', () => {
+      const onCancelReply = vi.fn()
+      render(<Composer onSend={vi.fn()} replyTo={target()} onCancelReply={onCancelReply} disabled={false} />)
+
+      expect(screen.getByText('Theirs')).toBeDefined()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel reply' }))
+
+      expect(onCancelReply).toHaveBeenCalled()
+    })
+
+    it('cancels the reply with Escape', () => {
+      const onCancelReply = vi.fn()
+      render(<Composer onSend={vi.fn()} replyTo={target()} onCancelReply={onCancelReply} disabled={false} />)
+
+      fireEvent.keyDown(input(), { key: 'Escape' })
+
+      expect(onCancelReply).toHaveBeenCalled()
+    })
+
+    it('picking a message to reply to focuses the input', () => {
+      const { rerender } = render(<Composer onSend={vi.fn()} onCancelReply={vi.fn()} disabled={false} />)
+
+      rerender(<Composer onSend={vi.fn()} replyTo={target()} onCancelReply={vi.fn()} disabled={false} />)
+
+      expect(document.activeElement).toBe(input())
+    })
+
+    it('the reply bar follows a deleted target', async () => {
+      render(<Composer onSend={vi.fn()} replyTo={target()} onCancelReply={vi.fn()} disabled={false} />)
+
+      act(() =>
+        useChatStore.getState().applyUpdate(received(2, { content: '', isDeleted: true, revisionId: messageId(20) })),
+      )
+
+      expect(await screen.findByText('Message deleted')).toBeDefined()
+    })
   })
 
   it('reports an inserted emoji as a text change', async () => {

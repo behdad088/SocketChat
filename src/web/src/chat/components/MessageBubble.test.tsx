@@ -9,6 +9,7 @@ const failed: Message = {
   conversationId: 'C1',
   senderId: 'me',
   content: 'test',
+  repliedTo: null,
   createdAt: '2026-12-30T12:00:00Z',
   revisionId: null,
   isEdited: false,
@@ -21,7 +22,7 @@ describe('MessageBubble', () => {
   afterEach(cleanup)
 
   it('an own failed message without a correlation id shows Not sent and no Retry', () => {
-    render(<MessageBubble message={failed} own tick="failed" onRetry={vi.fn()} onError={vi.fn()} />)
+    render(<MessageBubble message={failed} own tick="failed" onRetry={vi.fn()} onReply={vi.fn()} onError={vi.fn()} />)
 
     expect(screen.getByText('Not sent')).toBeDefined()
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
@@ -34,6 +35,7 @@ describe('MessageBubble', () => {
         own
         tick="failed"
         onRetry={vi.fn()}
+        onReply={vi.fn()}
         onError={vi.fn()}
       />,
     )

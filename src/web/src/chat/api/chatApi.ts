@@ -4,6 +4,7 @@ import type {
   ChannelItemDto,
   ChannelPage,
   ChannelStateDto,
+  MessageDto,
   MessagePage,
   SettingsDto,
   SyncCheckpoint,
@@ -54,6 +55,10 @@ export const chatApi = {
 
   getConversation(conversationId: string): Promise<ChannelItemDto | null> {
     return orNullOn404(request(`/conversations/${encodeURIComponent(conversationId)}`))
+  },
+
+  getMessage(messageId: string): Promise<MessageDto | null> {
+    return orNullOn404(request(`/messages/${encodeURIComponent(messageId)}`))
   },
 
   getMessages(conversationId: string, before: string | null): Promise<MessagePage> {

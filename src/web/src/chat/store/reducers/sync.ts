@@ -1,6 +1,7 @@
 import type { SettingsNotification, SyncCheckpoint, SyncResponse } from '../../api/types.ts'
 import type { ChatData, ConversationMessages, Message, OutboxEntry } from '../../model.ts'
 import { compareIds, MIN_ULID } from '../../ulid.ts'
+import { quoteUpdated } from './quotes.ts'
 import {
   LOCAL_ID_PREFIX,
   putMessages,
@@ -95,6 +96,7 @@ export function synced(state: ChatData, response: SyncResponse): { state: ChatDa
       ...(result.pending_messages ?? []).map((dto) => toMessage(dto, 'pending')),
     ]
     next = withConversation(next, conversationId, (conversation) => merge(conversation, incoming))
+    for (const message of incoming) if (message.status === 'saved') next = quoteUpdated(next, message)
     next = withoutSavedSends(next, incoming.filter((message) => message.status === 'saved'))
     // The server leaves it out while either side has read receipts off, so an absent one clears the ✓✓.
     const peerRead = result.peer_last_read_message_id ?? null

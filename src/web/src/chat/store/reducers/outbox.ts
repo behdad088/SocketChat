@@ -35,6 +35,7 @@ export function sendStarted(state: ChatData, entry: OutboxEntry): ChatData {
     conversationId: entry.conversationId,
     senderId: state.me ?? '',
     content: entry.content,
+    repliedTo: entry.repliedTo,
     createdAt: new Date(entry.startedAt).toISOString(),
     revisionId: null,
     isEdited: false,

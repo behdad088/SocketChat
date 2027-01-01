@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useMarkRead } from '../hooks/useMarkRead.ts'
 import { nextScrollTop, type ListSnapshot } from '../scroll.ts'
+import type { Message } from '../model.ts'
 import { useChatStore } from '../store/chatStore.ts'
 import { selectMessages, selectTick } from '../store/selectors.ts'
 import MessageBubble from './MessageBubble.tsx'
@@ -10,7 +11,12 @@ import MessageBubble from './MessageBubble.tsx'
 const EDGE_PX = 48
 const TOAST_MS = 4000
 
-function MessageList({ conversationId }: { conversationId: string }) {
+interface MessageListProps {
+  conversationId: string
+  onReply?(message: Message): void
+}
+
+function MessageList({ conversationId, onReply = () => {} }: MessageListProps) {
   const messages = useChatStore(useShallow((store) => selectMessages(store, conversationId)))
   const channel = useChatStore((store) => store.channels[conversationId])
   const me = useChatStore((store) => store.me)
@@ -80,6 +86,7 @@ function MessageList({ conversationId }: { conversationId: string }) {
             own={message.senderId === me}
             tick={selectTick(message, channel)}
             onRetry={(correlationId) => void retry(correlationId)}
+            onReply={onReply}
             onError={(text) => setToast({ text, at: Date.now() })}
           />
         ))}

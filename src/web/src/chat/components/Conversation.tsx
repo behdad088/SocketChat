@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { Message } from '../model.ts'
 import { useParams } from 'react-router-dom'
 import { useChatStore } from '../store/chatStore.ts'
 import { useTypingSignal } from '../typing/useTypingSignal.ts'
@@ -18,6 +19,7 @@ function OpenConversation({ conversationId }: { conversationId: string }) {
   const [channelState, setChannelState] = useState<LoadState>('loading')
   const [historyFailed, setHistoryFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [replyTo, setReplyTo] = useState<Message | null>(null)
 
   const hasChannel = channel !== undefined
   useEffect(() => {
@@ -63,12 +65,17 @@ function OpenConversation({ conversationId }: { conversationId: string }) {
           <LoadFailed onRetry={tryAgain} />
         </div>
       ) : (
-        <MessageList conversationId={conversationId} />
+        <MessageList conversationId={conversationId} onReply={setReplyTo} />
       )}
       <Composer
         disabled={!connected || channel.peer.isDeleted}
         onTextChange={typing.input}
-        onSend={(content) => void send(conversationId, content)}
+        replyTo={replyTo}
+        onCancelReply={() => setReplyTo(null)}
+        onSend={(content) => {
+          void send(conversationId, content, replyTo?.id ?? null)
+          setReplyTo(null)
+        }}
       />
     </section>
   )
