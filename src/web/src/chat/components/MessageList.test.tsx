@@ -48,6 +48,40 @@ describe('MessageList', () => {
     vi.restoreAllMocks()
   })
 
+  it('renders a call entry without options, reactions or a tick', () => {
+    const withChannel = channelLoaded(
+      { ...emptyChatData, me: 'me' },
+      channelDto({ conversation_id: 'C1', peer_last_read_message_id: messageId(2) }),
+    )
+    const state = historyLoaded(
+      withChannel,
+      'C1',
+      {
+        messages: [
+          messageDto(1, { content: 'From the peer' }),
+          messageDto(2, {
+            sender_id: 'me',
+            content: '',
+            created_at: new Date(Date.now() - 60_000).toISOString(),
+            reactions: [{ user_id: 'peer-C1', emoji: '👍', created_at: new Date().toISOString() }],
+            kind: 'call',
+            call: { call_id: 'call-1', outcome: 'completed', duration_seconds: 252 },
+          }),
+        ],
+        next_before: null,
+      },
+      true,
+    )
+    seedChat({ channels: state.channels, messages: state.messages })
+    render(<MessageList conversationId="C1" />)
+
+    expect(screen.getByText('📞 Voice call · 4:12')).toBeDefined()
+    expect(screen.getAllByRole('button', { name: 'Message options' })).toHaveLength(1)
+    expect(screen.queryByLabelText('Read')).toBeNull()
+    expect(screen.queryByLabelText('Sent')).toBeNull()
+    expect(screen.queryByLabelText('Reactions')).toBeNull()
+  })
+
   it('renders both sides with ticks, edited and deleted messages', () => {
     seed()
     render(<MessageList conversationId="C1" />)

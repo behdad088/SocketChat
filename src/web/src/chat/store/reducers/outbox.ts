@@ -41,6 +41,7 @@ export function sendStarted(state: ChatData, entry: OutboxEntry): ChatData {
     isEdited: false,
     isDeleted: false,
     reactions: [],
+    call: null,
     status: 'sending',
     correlationId: entry.correlationId,
   }

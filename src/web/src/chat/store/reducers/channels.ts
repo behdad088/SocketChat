@@ -6,7 +6,7 @@ import type {
   PresenceNotification,
 } from '../../api/types.ts'
 import type { Channel, ChatData } from '../../model.ts'
-import { isNewerThan, LOCAL_ID_PREFIX } from './messages.ts'
+import { countsAsUnread, isNewerThan, latestOnChannel, LOCAL_ID_PREFIX } from './messages.ts'
 
 export type ChatListName = 'active' | 'archived'
 
@@ -28,6 +28,13 @@ export function toChannel(dto: ChannelItemDto): Channel {
     lastMessageId: dto.last_message_id,
     lastMessageAt: dto.last_message_at,
     latestMessageBody: dto.latest_message_body,
+    latestCall: dto.latest_call
+      ? {
+          callerId: dto.latest_call.caller_id,
+          outcome: dto.latest_call.outcome,
+          durationSeconds: dto.latest_call.duration_seconds,
+        }
+      : null,
   }
 }
 
@@ -74,14 +81,8 @@ export function channelLoaded(state: ChatData, dto: ChannelItemDto): ChatData {
     : []
   const newest = unsaved.at(-1)
   if (newest) {
-    const fromPeer = unsaved.filter((message) => message.senderId !== state.me).length
-    channel = {
-      ...channel,
-      lastMessageId: newest.id,
-      lastMessageAt: newest.createdAt,
-      latestMessageBody: newest.content,
-      unreadCount: channel.unreadCount + fromPeer,
-    }
+    const unread = unsaved.filter((message) => countsAsUnread(message, state.me)).length
+    channel = { ...channel, ...latestOnChannel(newest), unreadCount: channel.unreadCount + unread }
   }
   return { ...state, channels: { ...state.channels, [dto.conversation_id]: channel } }
 }

@@ -422,6 +422,10 @@
   color: var(--chat-accent);
 }
 
+.chat-row-preview--missed {
+  color: light-dark(#b42318, #ff8a80);
+}
+
 .chat-back {
   display: none;
   align-items: center;
@@ -472,6 +476,10 @@
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.chat-call-entry--missed .chat-bubble-text {
+  color: light-dark(#b42318, #ff8a80);
 }
 
 .chat-bubble--deleted .chat-bubble-text {

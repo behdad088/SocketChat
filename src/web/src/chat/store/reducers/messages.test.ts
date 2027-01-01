@@ -251,10 +251,83 @@ describe('toMessage', () => {
       content: 'Test',
       replied_to: messageId(1),
       created_at: '2026-12-30T10:00:03Z',
+      kind: 'text' as const,
     }
 
     expect(toMessage(messageDto(2, { replied_to: messageId(1) }), 'saved').repliedTo).toBe(messageId(1))
     expect(toMessage(received(2, { repliedTo: messageId(1) }), 'saved').repliedTo).toBe(messageId(1))
     expect(toMessage(pending, 'pending').repliedTo).toBe(messageId(1))
+  })
+})
+
+const callEntry = (n: number, outcome: string, senderId = 'peer-C1') =>
+  received(n, { senderId, content: '', kind: 'call', call: { callId: 'call-1', outcome, durationSeconds: null } })
+
+describe('messageReceived with call entries', () => {
+  it.each(['missed', 'busy'])('counts a %s call from the peer as unread', (outcome) => {
+    const state = messageReceived(withChannel(), callEntry(2, outcome))
+
+    expect(state.channels.C1.unreadCount).toBe(1)
+  })
+
+  it.each(['completed', 'declined', 'failed'])('does not count a %s call as unread', (outcome) => {
+    const state = messageReceived(withChannel(), callEntry(2, outcome))
+
+    expect(state.channels.C1.unreadCount).toBe(0)
+  })
+
+  it('does not count your own missed call as unread', () => {
+    const state = messageReceived(withChannel(), callEntry(2, 'missed', 'me'))
+
+    expect(state.channels.C1.unreadCount).toBe(0)
+  })
+
+  it('shows a call on the list row', () => {
+    const state = messageReceived(withChannel(), callEntry(2, 'missed'))
+
+    expect(state.channels.C1.latestCall).toEqual({ callerId: 'peer-C1', outcome: 'missed', durationSeconds: null })
+    expect(state.channels.C1.lastMessageId).toBe(messageId(2))
+  })
+
+  it('clears the call from the row on a newer text', () => {
+    const state = messageReceived(messageReceived(withChannel(), callEntry(5, 'missed')), received(6))
+
+    expect(state.channels.C1.latestCall).toBeNull()
+    expect(state.channels.C1.latestMessageBody).toBe('Message 6')
+  })
+
+  it('keeps a newer text on the row when an older call arrives late', () => {
+    const state = messageReceived(messageReceived(withChannel(), received(6)), callEntry(5, 'missed'))
+
+    expect(state.channels.C1.latestCall).toBeNull()
+    expect(state.channels.C1.lastMessageId).toBe(messageId(6))
+  })
+})
+
+describe('toMessage with call entries', () => {
+  it('maps the call from a DTO, a notification and a pending message', () => {
+    const call = { call_id: 'call-1', outcome: 'completed', duration_seconds: 252 }
+    const pending = {
+      id: messageId(3),
+      conversation_id: 'C1',
+      sender_id: 'me',
+      content: '',
+      replied_to: null,
+      created_at: '2026-12-30T10:00:03Z',
+      kind: 'call' as const,
+      call,
+    }
+    const expected = { callId: 'call-1', outcome: 'completed', durationSeconds: 252 }
+
+    expect(toMessage(messageDto(2, { content: '', kind: 'call', call }), 'saved').call).toEqual(expected)
+    expect(
+      toMessage(received(2, { content: '', kind: 'call', call: { callId: 'call-1', outcome: 'completed', durationSeconds: 252 } }), 'saved').call,
+    ).toEqual(expected)
+    expect(toMessage(pending, 'pending').call).toEqual(expected)
+  })
+
+  it('gives a text message no call', () => {
+    expect(toMessage(messageDto(2), 'saved').call).toBeNull()
+    expect(toMessage(received(2), 'saved').call).toBeNull()
   })
 })

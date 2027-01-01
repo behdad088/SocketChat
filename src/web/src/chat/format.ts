@@ -38,3 +38,9 @@ export function formatLastSeen(iso: string | null, now: Date): string {
   if (days === 1) return `last seen yesterday at ${formatTime(iso)}`
   return `last seen ${formatDate(new Date(iso))}`
 }
+
+export function formatCallDuration(seconds: number): string {
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds % 60)}` : `${minutes}:${pad(seconds % 60)}`
+}

@@ -15,6 +15,7 @@ const failed: Message = {
   isEdited: false,
   isDeleted: false,
   reactions: [],
+  call: null,
   status: 'failed',
 }
 

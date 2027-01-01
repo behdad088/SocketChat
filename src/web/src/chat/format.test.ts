@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatLastSeen, formatListTime } from './format.ts'
+import { formatCallDuration, formatLastSeen, formatListTime } from './format.ts'
 
 // Wednesday 30 December 2026, 15:00 local time.
 const now = new Date(2026, 11, 30, 15, 0)
@@ -38,5 +38,15 @@ describe('formatLastSeen', () => {
 
   it('says nothing when the time is unknown', () => {
     expect(formatLastSeen(null, now)).toBe('')
+  })
+})
+
+describe('formatCallDuration', () => {
+  it.each([
+    [252, '4:12'],
+    [5, '0:05'],
+    [3723, '1:02:03'],
+  ])('%i seconds → %s', (seconds, expected) => {
+    expect(formatCallDuration(seconds)).toBe(expected)
   })
 })

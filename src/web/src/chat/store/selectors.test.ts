@@ -65,6 +65,7 @@ describe('selectTick', () => {
     isEdited: false,
     isDeleted: false,
     reactions: [],
+    call: null,
     status,
   })
 

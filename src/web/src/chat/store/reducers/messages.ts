@@ -42,6 +42,9 @@ export function toMessage(
       isEdited: dto.isEdited,
       isDeleted: dto.isDeleted,
       reactions: dto.reactions.map(({ userId, emoji }) => ({ userId, emoji })),
+      call: dto.call
+        ? { callId: dto.call.callId, outcome: dto.call.outcome, durationSeconds: dto.call.durationSeconds }
+        : null,
       status,
     }
   }
@@ -57,6 +60,9 @@ export function toMessage(
     isEdited: saved?.is_edited ?? false,
     isDeleted: saved?.is_deleted ?? false,
     reactions: saved?.reactions.map(({ user_id, emoji }) => ({ userId: user_id, emoji })) ?? [],
+    call: dto.call
+      ? { callId: dto.call.call_id, outcome: dto.call.outcome, durationSeconds: dto.call.duration_seconds }
+      : null,
     status,
   }
 }
@@ -100,11 +106,29 @@ export function withChannel(state: ChatData, conversationId: string, update: (ch
   return { ...state, channels: { ...state.channels, [conversationId]: update(channel) } }
 }
 
+const UNREAD_CALL_OUTCOMES = ['missed', 'busy']
+
+// The server's rule: a call entry is unread only for the callee, and only when nobody answered it.
+export function countsAsUnread(message: Message, me: string | null): boolean {
+  return message.senderId !== me && (message.call === null || UNREAD_CALL_OUTCOMES.includes(message.call.outcome))
+}
+
+type LatestOnChannel = Pick<Channel, 'lastMessageId' | 'lastMessageAt' | 'latestMessageBody' | 'latestCall'>
+
+export function latestOnChannel(message: Message): LatestOnChannel {
+  return {
+    lastMessageId: message.id,
+    lastMessageAt: message.createdAt,
+    latestMessageBody: message.content,
+    latestCall: message.call
+      ? { callerId: message.senderId, outcome: message.call.outcome, durationSeconds: message.call.durationSeconds }
+      : null,
+  }
+}
+
 // The server moves an archived chat back to the main list on every new message; a muted chat stays muted.
 export function showOnChannel(channel: Channel, message: Message, countUnread: boolean): Channel {
-  const latest = isNewerThan(message.id, channel.lastMessageId)
-    ? { lastMessageId: message.id, lastMessageAt: message.createdAt, latestMessageBody: message.content }
-    : {}
+  const latest = isNewerThan(message.id, channel.lastMessageId) ? latestOnChannel(message) : {}
   return {
     ...channel,
     ...latest,
@@ -148,7 +172,7 @@ export function messageReceived(state: ChatData, notification: ChatMessageNotifi
   const status = statusAfterProcessing(state.processed[notification.id]) ?? 'pending'
   const message = toMessage(notification, status)
   // Counted even in the open chat: only a mark-read, whose response carries the server's count, clears it.
-  const countUnread = message.senderId !== state.me
+  const countUnread = countsAsUnread(message, state.me)
 
   const next = withConversation(state, message.conversationId, (conversation) => putMessages(conversation, [message]))
   return withChannel(next, message.conversationId, (channel) => showOnChannel(channel, message, countUnread))

@@ -7,6 +7,7 @@ import {
   channelsLoaded,
   channelStateChanged,
   presenceChanged,
+  toChannel,
 } from './channels.ts'
 
 const session: ChatData = { ...emptyChatData, me: 'me' }
@@ -178,5 +179,28 @@ describe('channelLoaded after a message arrived for an unknown chat', () => {
     const state = channelLoaded(held, channelDto({ conversation_id: 'C1', last_message_id: messageId(5), unread_count: 1 }))
 
     expect(state.channels.C1.unreadCount).toBe(1)
+  })
+})
+
+describe('call entries on the chat list', () => {
+  it('toChannel maps the latest call', () => {
+    const call = channelDto({
+      conversation_id: 'C1',
+      latest_call: { caller_id: 'me', outcome: 'missed', duration_seconds: null },
+    })
+
+    expect(toChannel(call).latestCall).toEqual({ callerId: 'me', outcome: 'missed', durationSeconds: null })
+    expect(toChannel(channelDto({ conversation_id: 'C1' })).latestCall).toBeNull()
+  })
+
+  it('channelLoaded counts only a missed or busy unsaved call from the peer', () => {
+    const call = (n: number, outcome: string) =>
+      received(n, { conversationId: 'C1', content: '', kind: 'call', call: { callId: `call-${n}`, outcome, durationSeconds: null } })
+    const held = messageReceived(messageReceived(session, call(7, 'completed')), call(8, 'missed'))
+
+    const state = channelLoaded(held, channelDto({ conversation_id: 'C1', last_message_id: messageId(1), unread_count: 0 }))
+
+    expect(state.channels.C1.unreadCount).toBe(1)
+    expect(state.channels.C1.latestCall?.outcome).toBe('missed')
   })
 })

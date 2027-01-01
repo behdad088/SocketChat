@@ -5,6 +5,7 @@ import { nextScrollTop, type ListSnapshot } from '../scroll.ts'
 import type { Message } from '../model.ts'
 import { useChatStore } from '../store/chatStore.ts'
 import { selectMessages, selectTick } from '../store/selectors.ts'
+import CallEntryBubble from './CallEntryBubble.tsx'
 import MessageBubble from './MessageBubble.tsx'
 
 // How close to an edge, in pixels, still counts as being at it.
@@ -126,19 +127,23 @@ function MessageList({ conversationId, onReply = () => {} }: MessageListProps) {
         </p>
       )}
       <ol className="chat-message-list">
-        {messages.map((message) => (
-          <MessageBubble
-            key={message.id}
-            message={message}
-            own={message.senderId === me}
-            tick={selectTick(message, channel)}
-            onRetry={(correlationId) => void retry(correlationId)}
-            onReply={onReply}
-            onJump={(messageId) => void jumpTo(messageId)}
-            onError={(text) => setToast({ text, at: Date.now() })}
-            highlighted={highlight?.id === message.id}
-          />
-        ))}
+        {messages.map((message) =>
+          message.call ? (
+            <CallEntryBubble key={message.id} message={message} call={message.call} own={message.senderId === me} />
+          ) : (
+            <MessageBubble
+              key={message.id}
+              message={message}
+              own={message.senderId === me}
+              tick={selectTick(message, channel)}
+              onRetry={(correlationId) => void retry(correlationId)}
+              onReply={onReply}
+              onJump={(messageId) => void jumpTo(messageId)}
+              onError={(text) => setToast({ text, at: Date.now() })}
+              highlighted={highlight?.id === message.id}
+            />
+          ),
+        )}
       </ol>
       {toast && (
         <p className="chat-toast" role="alert">
