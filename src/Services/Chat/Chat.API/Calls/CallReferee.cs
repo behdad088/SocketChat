@@ -292,7 +292,9 @@ public sealed class CallReferee(
                     ending.Outcome, ending.DurationSeconds, ending.EndedAt),
                 CancellationToken.None);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        // The publish runs without a caller token, so a cancellation here is ChatEventPublisher's timeout: a broker
+        // outage, which the entry wake-up retries.
+        catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not publish the entry of call {CallId}; it will be retried", call.CallId);
             return false;

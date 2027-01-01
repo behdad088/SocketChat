@@ -101,8 +101,8 @@ public class ChatApiFixture : IAsyncLifetime
             .UseSetting("Calls:ConnectTimeout", "00:00:02")
             .UseSetting("Calls:RejoinGrace", "00:00:02")
             .UseSetting("Calls:PushDelay", "00:00:00.5")
-            .UseSetting("Calls:EntryFirstRetry", "00:00:00.3")
-            .UseSetting("Calls:ClaimLease", "00:00:00.5")
+            .UseSetting("Calls:EntryFirstRetry", "00:00:02")
+            .UseSetting("Calls:ClaimLease", "00:00:02")
             .UseSetting("Calls:SweepInterval", "00:00:00.1")
             .ConfigureTestServices(services =>
             {

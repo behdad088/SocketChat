@@ -24,7 +24,7 @@ public sealed class CallSweeper(
                 {
                     await SweepAsync(stoppingToken);
                 }
-                catch (Exception exception) when (exception is not OperationCanceledException)
+                catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
                 {
                     logger.LogWarning(exception, "Call sweep failed");
                 }
@@ -40,8 +40,11 @@ public sealed class CallSweeper(
         for (var batch = 0; batch < MaxBatches; batch++)
         {
             var due = await store.TakeDueAsync(Options.SweepBatchSize);
-            foreach (var deadline in due)
-                await HandleAsync(deadline, ct);
+            // In parallel, so an entry publish stalled by a slow broker doesn't hold back other calls' deadlines.
+            await Parallel.ForEachAsync(
+                due,
+                new ParallelOptions { MaxDegreeOfParallelism = Options.SweepParallelism, CancellationToken = ct },
+                async (deadline, token) => await HandleAsync(deadline, token));
             if (due.Count < Options.SweepBatchSize)
                 break;
         }
@@ -53,7 +56,7 @@ public sealed class CallSweeper(
         {
             await referee.HandleDueAsync(deadline, ct);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning(
                 exception, "Could not handle the {Kind} deadline of call {CallId}", deadline.Kind, deadline.CallId);

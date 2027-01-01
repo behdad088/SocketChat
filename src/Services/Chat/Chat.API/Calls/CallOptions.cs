@@ -22,4 +22,6 @@ public sealed class CallOptions
     public TimeSpan SweepInterval { get; set; } = TimeSpan.FromSeconds(1);
 
     public int SweepBatchSize { get; set; } = 100;
+
+    public int SweepParallelism { get; set; } = 8;
 }

@@ -123,6 +123,64 @@ public class CallDeadlineTests(ChatApiFixture fixture)
         }
     }
 
+    [Fact]
+    public async Task Ending_WhenThePublishTimesOut_StillEndsTheCall()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var ended = Ended(chat.SenderConnection);
+        var call = await chat.SenderConnection.StartCallAsync(chat.ConversationId);
+        fixture.Faults.TimeOutPublish(chat.ConversationId);
+        try
+        {
+            await chat.RecipientConnection.DeclineAsync(call.CallId);
+
+            (await ended.WaitForAsync()).Outcome.ShouldBe(CallOutcomes.Declined);
+        }
+        finally
+        {
+            fixture.Faults.Clear(chat.ConversationId);
+        }
+    }
+
+    [Fact]
+    public async Task Sweeper_WhenAnEntryPublishTimesOut_KeepsRunning()
+    {
+        await using var timingOut = await fixture.ChatAsync();
+        await using var next = await fixture.ChatAsync();
+        var firstEnded = Ended(timingOut.SenderConnection);
+        var nextEnded = Ended(next.SenderConnection);
+        fixture.Faults.TimeOutPublish(timingOut.ConversationId);
+        try
+        {
+            await timingOut.SenderConnection.StartCallAsync(timingOut.ConversationId);
+            await firstEnded.WaitForAsync();
+
+            var call = await next.SenderConnection.StartCallAsync(next.ConversationId);
+
+            (await nextEnded.WaitForAsync()).ShouldBe(new CallEndedNotification(call.CallId, CallOutcomes.Missed, null));
+        }
+        finally
+        {
+            fixture.Faults.Clear(timingOut.ConversationId);
+        }
+    }
+
+    [Fact]
+    public async Task RingDeadline_WhileAnotherEntryPublishHangs_EndsOnTime()
+    {
+        await using var hanging = await fixture.ChatAsync();
+        await using var onTime = await fixture.ChatAsync();
+        var onTimeEnded = Ended(onTime.SenderConnection);
+        fixture.Faults.BeforePublish(hanging.ConversationId, _ => Task.Delay(TimeSpan.FromSeconds(5)));
+
+        await hanging.SenderConnection.StartCallAsync(hanging.ConversationId);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await onTime.SenderConnection.StartCallAsync(onTime.ConversationId);
+
+        await onTimeEnded.WaitForAsync();
+        clock.Elapsed.ShouldBeLessThan(RingTimeout + TimeSpan.FromSeconds(1.5));
+    }
+
     private async Task CallSomeoneNewAsync(string userId, HubConnection connection)
     {
         var someone = await fixture.Seed.ProfileAsync();
