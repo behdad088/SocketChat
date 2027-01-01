@@ -41,6 +41,7 @@ function fakeHub(): ChatHub {
     deleteMessage: vi.fn().mockResolvedValue(undefined),
     setReaction: vi.fn().mockResolvedValue(undefined),
     removeReaction: vi.fn().mockResolvedValue(undefined),
+    typing: vi.fn().mockResolvedValue(undefined),
   }
 }
 

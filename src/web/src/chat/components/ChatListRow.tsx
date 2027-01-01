@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { formatListTime } from '../format.ts'
 import type { Channel } from '../model.ts'
+import { useChatStore } from '../store/chatStore.ts'
 import Avatar from './Avatar.tsx'
 import RowMenu from './RowMenu.tsx'
 
@@ -16,6 +17,7 @@ function ChatListRow({ channel, active, now }: ChatListRowProps) {
   const name = peer.isDeleted ? 'Deleted user' : peer.displayName
   // The open chat's count clears when it is marked read; showing it meanwhile would only flicker.
   const unread = active ? 0 : channel.unreadCount
+  const typing = useChatStore((store) => store.peerTyping[channel.conversationId] === true && !peer.isDeleted)
 
   return (
     <li className={`chat-row${active ? ' chat-row--active' : ''}`}>
@@ -31,7 +33,11 @@ function ChatListRow({ channel, active, now }: ChatListRowProps) {
             )}
           </span>
           <span className="chat-row-bottom">
-            <span className="chat-row-preview">{channel.latestMessageBody ?? ''}</span>
+            {typing ? (
+              <span className="chat-row-preview chat-row-preview--typing">typing…</span>
+            ) : (
+              <span className="chat-row-preview">{channel.latestMessageBody ?? ''}</span>
+            )}
             {muted && <span aria-label="Muted">🔕</span>}
             {channel.isPinned && <span aria-label="Pinned">📌</span>}
             {unread > 0 && (

@@ -417,6 +417,11 @@
   color: var(--chat-muted);
 }
 
+.chat-conversation-title .chat-typing,
+.chat-row-preview--typing {
+  color: var(--chat-accent);
+}
+
 .chat-back {
   display: none;
   align-items: center;

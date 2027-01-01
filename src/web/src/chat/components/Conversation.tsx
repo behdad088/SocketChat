@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useChatStore } from '../store/chatStore.ts'
+import { useTypingSignal } from '../typing/useTypingSignal.ts'
 import Composer from './Composer.tsx'
 import ConversationHeader from './ConversationHeader.tsx'
 import MessageList from './MessageList.tsx'
@@ -13,6 +14,7 @@ function OpenConversation({ conversationId }: { conversationId: string }) {
   const historyLoaded = useChatStore((store) => store.messages[conversationId]?.loaded ?? false)
   const connected = useChatStore((store) => store.connection === 'connected')
   const { loadConversation, loadHistory, send } = useChatStore.getState()
+  const typing = useTypingSignal(conversationId)
   const [channelState, setChannelState] = useState<LoadState>('loading')
   const [historyFailed, setHistoryFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -65,7 +67,11 @@ function OpenConversation({ conversationId }: { conversationId: string }) {
       )}
       <Composer
         disabled={!connected || channel.peer.isDeleted}
-        onSend={(content) => void send(conversationId, content)}
+        onTextChange={typing.input}
+        onSend={(content) => {
+          typing.stop()
+          void send(conversationId, content)
+        }}
       />
     </section>
   )
