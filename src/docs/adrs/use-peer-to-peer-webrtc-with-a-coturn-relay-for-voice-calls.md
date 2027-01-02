@@ -47,7 +47,8 @@ Calls are peer-to-peer WebRTC. The signalling goes over ChatHub. A self-hosted c
 - **Relay limits:**
   - coturn refuses to relay to private, loopback and link-local addresses, so a relay user can't reach devices on the
     server's network. It also refuses the special-purpose, documentation and reserved ranges, and the IPv6 forms that
-    carry an IPv4 address (`::ffff:0:0/96`, NAT64's `64:ff9b::/96`), which could otherwise reach a private IPv4 address.
+    carry an IPv4 address (`::ffff:0:0/96`, NAT64's `64:ff9b::/96` and the local-use NAT64 `64:ff9b:1::/48`), which
+    could otherwise reach a private IPv4 address.
     A bare `denied-peer-ip=::` must not be added: coturn 4.7.0 matches every IPv4 peer against it;
   - it relays UDP only (`no-tcp-relay`); otherwise anyone holding a credential could open TCP connections from the
     server to any host;
@@ -136,13 +137,18 @@ Every key expires after 6 h at the latest, so a bug can never leave a user busy 
 
 ### Deploying on a home server
 
+- Start the stack with `docker compose -f docker-compose.yml -f <your override>`. A plain `docker compose up` also
+  loads `docker-compose.override.yml`, the dev override, with its public secret `socketchat-dev-turn-secret` and
+  `external-ip=127.0.0.1`. Your override sets coturn's `--static-auth-secret` and `--external-ip`, and Chat.API's
+  `Turn__Secret`, `Turn__StunUrls` and `Turn__TurnUrls`, with the same secret on both sides and the public host name in
+  the URLs. Chat.API warns at startup outside Development if it still has the dev secret, and refuses to start on a
+  TURN URL without `turn:` or `turns:`, a STUN URL without `stun:` or `stuns:`, or a `Turn__CredentialTtl` outside 1
+  hour to 7 days.
 - Forward 3478 UDP and TCP, and 49160–49260 UDP, from the router to the server. If you widen the port range, raise
   `total-quota` with it.
 - Set coturn's `external-ip` to the public IP, or to `<public IP>/172.28.0.11`. With Docker's bridge network, the
   private half is the address coturn relays on, not the server's LAN address. Keep `allowed-peer-ip=172.28.0.11` in
   `turnserver.conf`: without it, calls where both sides relay fail.
-- Replace `socketchat-dev-turn-secret` in both coturn and Chat.API (`Turn__Secret`), and set `Turn__StunUrls` and
-  `Turn__TurnUrls` to the public host name.
 - **Home Wi-Fi to mobile data.**
   - The Wi-Fi device's public address is also the server's public IP, so coturn rewrites it to its own address and
     never reaches the device through the router.

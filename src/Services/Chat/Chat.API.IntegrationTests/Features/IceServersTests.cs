@@ -6,6 +6,7 @@ using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Authentication;
 using Chat.Api.Calls;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -118,14 +119,126 @@ public class IceServersTests(ChatApiFixture fixture)
     }
 
     [Fact]
-    public async Task Startup_WithANonPositiveCredentialTtl_Fails()
+    public void Startup_OutsideDevelopmentWithTheDevSecret_Warns()
+    {
+        var logs = new CapturedLogs();
+        using var host = fixture.CreateHost().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Production")
+            .UseSetting("Turn:Secret", "socketchat-dev-turn-secret")
+            .ConfigureTestServices(services => services.AddSingleton<ILoggerFactory>(new LoggerFactory([logs]))));
+
+        host.CreateClient().Dispose();
+
+        logs.Messages.ShouldContain("TURN uses the development secret: set Turn__Secret and coturn's static-auth-secret");
+    }
+
+    [Fact]
+    public void Startup_InDevelopmentWithTheDevSecret_DoesNotWarn()
+    {
+        var logs = new CapturedLogs();
+        using var host = fixture.CreateHost().WithWebHostBuilder(builder => builder
+            .UseSetting("Turn:Secret", "socketchat-dev-turn-secret")
+            .ConfigureTestServices(services => services.AddSingleton<ILoggerFactory>(new LoggerFactory([logs]))));
+
+        host.CreateClient().Dispose();
+
+        logs.Messages.ShouldNotContain("TURN uses the development secret: set Turn__Secret and coturn's static-auth-secret");
+    }
+
+    [Theory]
+    [InlineData("00:00:00")]
+    [InlineData("00:59:59")]
+    [InlineData("7.00:00:01")]
+    [InlineData("10675199.00:00:00")]
+    public async Task Startup_WithACredentialTtlOutsideOneHourToSevenDays_Fails(string ttl)
     {
         await using var host = fixture.CreateHost()
-            .WithWebHostBuilder(builder => builder.UseSetting("Turn:CredentialTtl", "00:00:00"));
+            .WithWebHostBuilder(builder => builder.UseSetting("Turn:CredentialTtl", ttl));
 
         var exception = Should.Throw<Exception>(() => host.CreateClient());
 
-        exception.ToString().ShouldContain("Turn:CredentialTtl must be positive.");
+        exception.ToString().ShouldContain("Turn:CredentialTtl must be between 1 hour and 7 days.");
+    }
+
+    [Theory]
+    [InlineData("01:00:00")]
+    [InlineData("7.00:00:00")]
+    public async Task Startup_WithACredentialTtlAtTheBounds_Starts(string ttl)
+    {
+        await using var host = fixture.CreateHost()
+            .WithWebHostBuilder(builder => builder.UseSetting("Turn:CredentialTtl", ttl));
+
+        Should.NotThrow(() => host.CreateClient().Dispose());
+    }
+
+    [Fact]
+    public void Options_DropBlankUrlEntries()
+    {
+        var options = new TurnOptions { TurnUrls = ["", " ", TestTurn.TurnUrl], StunUrls = [""] };
+
+        options.TurnUrls.ShouldBe([TestTurn.TurnUrl]);
+        options.StunUrls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Get_WhenTheOnlyTurnUrlIsBlank_Returns404()
+    {
+        await using var host = fixture.CreateHost()
+            .WithWebHostBuilder(builder => builder.UseSetting("Turn:TurnUrls:0", ""));
+        using var client = await SignedInClientAsync(host);
+
+        using var response = await client.GetAsync(Path);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Get_WithABlankTurnUrlEntry_ServesOnlyTheRealOne()
+    {
+        await using var host = fixture.CreateHost().WithWebHostBuilder(builder => builder
+            .UseSetting("Turn:TurnUrls:0", "")
+            .UseSetting("Turn:TurnUrls:1", TestTurn.TurnUrl));
+        using var client = await SignedInClientAsync(host);
+
+        using var response = await client.GetAsync(Path);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Urls(Turn(body)).ShouldBe([TestTurn.TurnUrl]);
+    }
+
+    [Theory]
+    [InlineData("turn.test:3478")]
+    [InlineData(" turn:turn.test:3478")]
+    [InlineData("stun:turn.test:3478")]
+    public async Task Startup_WithABadTurnUrl_Fails(string url)
+    {
+        await using var host = fixture.CreateHost()
+            .WithWebHostBuilder(builder => builder.UseSetting("Turn:TurnUrls:0", url));
+
+        var exception = Should.Throw<Exception>(() => host.CreateClient());
+
+        exception.ToString().ShouldContain("Turn:TurnUrls entries must start with turn: or turns:.");
+    }
+
+    [Fact]
+    public async Task Startup_WithABadStunUrl_Fails()
+    {
+        await using var host = fixture.CreateHost()
+            .WithWebHostBuilder(builder => builder.UseSetting("Turn:StunUrls:0", "turn:turn.test:3478"));
+
+        var exception = Should.Throw<Exception>(() => host.CreateClient());
+
+        exception.ToString().ShouldContain("Turn:StunUrls entries must start with stun: or stuns:.");
+    }
+
+    [Fact]
+    public async Task Startup_WithAnUppercaseScheme_Starts()
+    {
+        await using var host = fixture.CreateHost()
+            .WithWebHostBuilder(builder => builder.UseSetting("Turn:TurnUrls:0", "TURN:turn.test:3478"));
+
+        Should.NotThrow(() => host.CreateClient().Dispose());
     }
 
     [Fact]
@@ -147,6 +260,13 @@ public class IceServersTests(ChatApiFixture fixture)
         var response = await client.GetAsync(Path);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task<HttpClient> SignedInClientAsync(WebApplicationFactory<Chat.Api.Program> host)
+    {
+        var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", TestTokens.Create(await fixture.Seed.ProfileAsync()));
+        return client;
     }
 
     private static JsonElement Turn(JsonDocument body) => body.RootElement.GetProperty("ice_servers")[1];
