@@ -23,5 +23,5 @@ public sealed class CallOptions
 
     public int SweepBatchSize { get; set; } = 100;
 
-    public int SweepParallelism { get; set; } = 8;
+    public int SweepMaxInFlight { get; set; } = 100;
 }

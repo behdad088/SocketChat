@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { expect, type Browser, type BrowserContext, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
 
 export interface TestUser {
@@ -23,10 +24,6 @@ interface HubSocket {
   page: WebSocketRoute
   server: WebSocketRoute
 }
-
-// Identity allows 10 sign-ins a minute per address, so each user signs in once per run and later contexts reuse
-// the tokens.
-const signedIn = new Map<string, Awaited<ReturnType<BrowserContext['storageState']>>>()
 
 const hubSockets = new WeakMap<BrowserContext, HubSocket[]>()
 
@@ -54,28 +51,24 @@ export async function forceRelay(context: BrowserContext): Promise<void> {
   await context.addInitScript(() => localStorage.setItem('socketchat.forceRelay', 'true'))
 }
 
+// The global setup signs each user in once per run: Identity allows 10 sign-ins a minute per address.
+export function authFile(user: TestUser): string {
+  return fileURLToPath(new URL(`./.auth/${user.email.split('@')[0].toLowerCase()}.json`, import.meta.url))
+}
+
 export async function signIn(browser: Browser, user: TestUser, options: { forceRelay?: boolean } = {}): Promise<Session> {
-  const saved = signedIn.get(user.email)
-  const context = await browser.newContext(saved ? { storageState: saved } : {})
+  const context = await browser.newContext({ storageState: authFile(user) })
   await context.addInitScript(recordPeerConnections)
   if (options.forceRelay) await forceRelay(context)
   await routeHub(context)
 
   const page = await context.newPage()
-  if (saved) {
-    await page.goto('/')
-  } else {
-    await page.goto('/login')
-    await page.getByLabel('Email').fill(user.email)
-    await page.getByLabel('Password').fill(user.password)
-    await page.getByRole('button', { name: 'Sign in' }).click()
-  }
+  await page.goto('/')
   await expect(searchBox(page)).toBeVisible()
-  if (!saved) signedIn.set(user.email, await context.storageState())
   return { context, page }
 }
 
-function searchBox(page: Page): Locator {
+export function searchBox(page: Page): Locator {
   return page.getByLabel('Search chats or start one by email')
 }
 

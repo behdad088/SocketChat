@@ -31,9 +31,12 @@ async function aliceAndBob(browser: Browser, options: { forceRelay?: boolean } =
 }
 
 test.afterEach(async () => {
-  await hangUpEverywhere(contexts.flatMap((context) => context.pages()))
-  for (const context of contexts) await context.close()
-  contexts = []
+  try {
+    await hangUpEverywhere(contexts.flatMap((context) => context.pages()))
+  } finally {
+    for (const context of contexts) await context.close()
+    contexts = []
+  }
 })
 
 test('completes a call and records it on both sides', async ({ browser }) => {

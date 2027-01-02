@@ -32,8 +32,8 @@ microphone. They run against the Docker stack, not in CI.
 
 Each user may start 5 calls a minute, refilling 1 a minute, and a run places 3 per user. Wait about three minutes
 between full runs, or a call ends with "Too many calls. Wait a moment." A run also looks each user up by email once,
-from a budget of 50 lookups a day. A failed test keeps its trace in
-`test-results/` (`npx playwright show-trace <file>`).
+from a budget of 50 lookups a day. A run signs each user in once, in a global setup, and keeps the sign-ins in
+`e2e/.auth/` (git-ignored). A failed test keeps its trace in `test-results/` (`npx playwright show-trace <file>`).
 
 ## Manual check
 
