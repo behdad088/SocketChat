@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Options;
 
 namespace Chat.Api.Calls;
@@ -13,6 +14,8 @@ public sealed class CallSweeper(
 
     private CallOptions Options => options.Value;
 
+    private readonly ConcurrentDictionary<(string CallId, CallDeadlineKind Kind), Task> _inFlight = new();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(Options.SweepInterval, timeProvider);
@@ -24,7 +27,7 @@ public sealed class CallSweeper(
                 {
                     await SweepAsync(stoppingToken);
                 }
-                catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+                catch (Exception exception) when (exception is not OperationCanceledException)
                 {
                     logger.LogWarning(exception, "Call sweep failed");
                 }
@@ -33,33 +36,67 @@ public sealed class CallSweeper(
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
         }
+        finally
+        {
+            await Task.WhenAll(_inFlight.Values);
+        }
     }
 
     public async Task SweepAsync(CancellationToken ct)
     {
         for (var batch = 0; batch < MaxBatches; batch++)
         {
-            var due = await store.TakeDueAsync(Options.SweepBatchSize);
-            // In parallel, so an entry publish stalled by a slow broker doesn't hold back other calls' deadlines.
-            await Parallel.ForEachAsync(
-                due,
-                new ParallelOptions { MaxDegreeOfParallelism = Options.SweepParallelism, CancellationToken = ct },
-                async (deadline, token) => await HandleAsync(deadline, token));
-            if (due.Count < Options.SweepBatchSize)
+            var free = Math.Min(Options.SweepBatchSize, Options.SweepMaxInFlight - _inFlight.Count);
+            if (free <= 0)
+                break;
+
+            var due = await store.TakeDueAsync(free);
+            foreach (var deadline in due)
+                Start(deadline, ct);
+            if (due.Count < free)
                 break;
         }
     }
 
-    private async Task HandleAsync(DueCallDeadline deadline, CancellationToken ct)
+    // A claimed deadline whose handler is still running is left to come due again after its lease.
+    private void Start(DueCallDeadline deadline, CancellationToken ct)
     {
+        var member = (deadline.CallId, deadline.Kind);
+        var started = new TaskCompletionSource();
+        var handler = RunAsync(started.Task, member, deadline, ct);
+        if (_inFlight.TryAdd(member, handler))
+            started.SetResult();
+        else
+            started.SetCanceled(CancellationToken.None);
+    }
+
+    private async Task RunAsync(
+        Task started, (string, CallDeadlineKind) member, DueCallDeadline deadline, CancellationToken ct)
+    {
+        try
+        {
+            await started;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
         try
         {
             await referee.HandleDueAsync(deadline, ct);
         }
-        catch (Exception exception) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
         {
             logger.LogWarning(
                 exception, "Could not handle the {Kind} deadline of call {CallId}", deadline.Kind, deadline.CallId);
+        }
+        finally
+        {
+            _inFlight.TryRemove(member, out _);
         }
     }
 }

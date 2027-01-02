@@ -239,11 +239,33 @@ public class CallDeadlineTests(ChatApiFixture fixture)
         fixture.Faults.BeforePublish(hanging.ConversationId, _ => Task.Delay(TimeSpan.FromSeconds(5)));
 
         await hanging.SenderConnection.StartCallAsync(hanging.ConversationId);
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
         var clock = System.Diagnostics.Stopwatch.StartNew();
         await onTime.SenderConnection.StartCallAsync(onTime.ConversationId);
 
         await onTimeEnded.WaitForAsync();
         clock.Elapsed.ShouldBeLessThan(RingTimeout + TimeSpan.FromSeconds(1.5));
+    }
+
+    [Fact]
+    public async Task EntryWakeUp_WhileItsPublishIsStillRunning_IsNotHandledAgain()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var ended = Ended(chat.SenderConnection);
+        var publishes = 0;
+        async Task HangAsync(CancellationToken _)
+        {
+            Interlocked.Increment(ref publishes);
+            fixture.Faults.BeforePublish(chat.ConversationId, HangAsync);
+            await Task.Delay(TimeSpan.FromSeconds(5));
+        }
+        fixture.Faults.BeforePublish(chat.ConversationId, HangAsync);
+
+        await chat.SenderConnection.StartCallAsync(chat.ConversationId);
+        await ended.WaitForAsync();
+        await Task.Delay(TimeSpan.FromSeconds(6));
+
+        Volatile.Read(ref publishes).ShouldBe(2);
     }
 
     private async Task CallSomeoneNewAsync(string userId, HubConnection connection)

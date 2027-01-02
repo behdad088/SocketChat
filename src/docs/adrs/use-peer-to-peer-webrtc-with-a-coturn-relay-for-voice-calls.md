@@ -84,6 +84,9 @@ Every key expires after 6 h at the latest, so a bug can never leave a user busy 
   ends a call that is still ringing, and does nothing to one that was accepted. A claimed member that isn't
   cancelled comes due again after the lease. The sweeper releases a handled member only while it still carries its
   claim score, so a deadline rescheduled meanwhile survives. For the entry deadline, that lease is the retry interval.
+  The sweeper starts each claimed deadline without waiting for the others, so an entry publish stalled by a slow
+  broker doesn't hold back other calls. An instance runs one handler per deadline at a time, and claims no more while
+  100 are in flight.
 - **No script spans two hash slots,** so the store works on Redis Cluster, as the rest of Chat.API's Redis code does.
   The atomic part of each change is a script on the call's hash. Steps that touch other keys are ordered so that
   repeating them is safe.
