@@ -329,8 +329,7 @@ public sealed class CallReferee(
             await entryPublisher.PublishAsync(
                 new CallEntry(
                     ending.MessageId, call.ConversationId, call.CallerId, call.CalleeId, call.CallId,
-                    ending.Outcome, ending.DurationSeconds, ending.EndedAt),
-                CancellationToken.None);
+                    ending.Outcome, ending.DurationSeconds, ending.EndedAt));
         }
         // The publish runs without a caller token, so a cancellation here is ChatEventPublisher's timeout: a broker
         // outage, which the entry wake-up retries.

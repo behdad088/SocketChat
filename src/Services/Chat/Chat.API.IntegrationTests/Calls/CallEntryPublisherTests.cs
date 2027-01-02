@@ -27,7 +27,7 @@ public class CallEntryPublisherTests(ChatApiFixture fixture)
         var calleeReceived = chat.RecipientConnection.Receive<ChatMessageNotification>(nameof(IChatClient.MessageReceived));
         var entry = Entry(chat, "completed", 252);
 
-        await Publisher.PublishAsync(entry, CancellationToken.None);
+        await Publisher.PublishAsync(entry);
 
         foreach (var received in new[] { callerReceived, calleeReceived })
         {
@@ -47,7 +47,7 @@ public class CallEntryPublisherTests(ChatApiFixture fixture)
         var queue = await fixture.Broker.BindQueueAsync(CreatedExchange);
         var entry = Entry(chat, "missed", null);
 
-        await Publisher.PublishAsync(entry, CancellationToken.None);
+        await Publisher.PublishAsync(entry);
 
         using var json = await fixture.Broker.ReadJsonAsync(queue);
         var data = json.ShouldNotBeNull().RootElement.GetProperty("data");
@@ -62,12 +62,12 @@ public class CallEntryPublisherTests(ChatApiFixture fixture)
     }
 
     [Fact]
-    public async Task Publish_IsPendingForSync()
+    public async Task Publish_StaysPendingUntilTheEventProcessorSavesIt()
     {
         await using var chat = await fixture.ChatAsync();
         var entry = Entry(chat, "declined", null);
 
-        await Publisher.PublishAsync(entry, CancellationToken.None);
+        await Publisher.PublishAsync(entry);
 
         (await Cache.IsPendingAsync(chat.ConversationId, entry.MessageId)).ShouldBeTrue();
     }
@@ -79,8 +79,8 @@ public class CallEntryPublisherTests(ChatApiFixture fixture)
         var queue = await fixture.Broker.BindQueueAsync(CreatedExchange);
         var entry = Entry(chat, "declined", null);
 
-        await Publisher.PublishAsync(entry, CancellationToken.None);
-        await Publisher.PublishAsync(entry, CancellationToken.None);
+        await Publisher.PublishAsync(entry);
+        await Publisher.PublishAsync(entry);
 
         foreach (var _ in new[] { 1, 2 })
         {
@@ -98,7 +98,7 @@ public class CallEntryPublisherTests(ChatApiFixture fixture)
         try
         {
             await Should.ThrowAsync<PendingCacheUnavailableException>(
-                () => Publisher.PublishAsync(Entry(chat, "missed", null), CancellationToken.None));
+                () => Publisher.PublishAsync(Entry(chat, "missed", null)));
         }
         finally
         {

@@ -31,7 +31,15 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
         ["call with an unknown outcome"] =
             (CreatedType, message => message.AsCall() with { Call = CallData.Missed() with { Outcome = "answered" } }),
         ["call with a negative duration"] =
-            (CreatedType, message => message.AsCall() with { Call = CallData.Missed() with { DurationSeconds = -1 } }),
+            (CreatedType, message => message.AsCall() with
+            {
+                Call = CallData.Missed() with { Outcome = "completed", DurationSeconds = -1 }
+            }),
+        ["call with whitespace content"] = (CreatedType, message => message.AsCall() with { Content = " " }),
+        ["missed call with a duration"] =
+            (CreatedType, message => message.AsCall() with { Call = CallData.Missed() with { DurationSeconds = 5 } }),
+        ["completed call without a duration"] =
+            (CreatedType, message => message.AsCall() with { Call = CallData.Missed() with { Outcome = "completed" } }),
         ["call replying to a message"] =
             (CreatedType, message => message.AsCall() with { RepliedTo = Ulid.NewUlid().ToString() }),
         ["unknown kind"] = (CreatedType, message => message with { Kind = "video" })
@@ -79,6 +87,23 @@ public class MessageCreatedEventsTests(EventProcessorFixture fixture)
         saved.Kind.ShouldBe(MessageKinds.Call);
         saved.Content.ShouldBe("");
         saved.Call.ShouldBe(new CallRecord { CallId = message.Call!.CallId, Outcome = "missed", DurationSeconds = null });
+    }
+
+    [Fact]
+    public async Task CallCreated_CompletedWithZeroSeconds_IsSaved()
+    {
+        var chat = await fixture.StartConversationAsync();
+        var processed = await fixture.Identity.BindQueueAsync(ProcessedExchange);
+        var message = MessageData.New(chat.ConversationId, chat.UserId, chat.PeerId).AsCall() with
+        {
+            Call = CallData.Missed() with { Outcome = "completed", DurationSeconds = 0 }
+        };
+
+        await fixture.Identity.PublishAsync(CreatedExchange, CreatedType, message);
+
+        (await ReadStatusAsync(processed)).ShouldBe(("persisted", message.MessageId));
+        (await fixture.LoadMessageAsync(message.MessageId)).ShouldNotBeNull().Call.ShouldNotBeNull()
+            .DurationSeconds.ShouldBe(0);
     }
 
     [Fact]

@@ -24,12 +24,15 @@ public sealed class MessageCreatedEventValidator : AbstractValidator<MessageCrea
 
         When(e => e.Kind == MessageKinds.Call, () =>
         {
-            RuleFor(e => e.Content).Empty();
+            RuleFor(e => e.Content).Equal("");
             RuleFor(e => e.RepliedTo).Null();
             RuleFor(e => e.Call).NotNull();
             RuleFor(e => e.Call!.CallId).NotEmpty().When(e => e.Call is not null);
             RuleFor(e => e.Call!.Outcome).Must(CallOutcomes.All.Contains).When(e => e.Call is not null);
             RuleFor(e => e.Call!.DurationSeconds).GreaterThanOrEqualTo(0).When(e => e.Call is not null);
+            RuleFor(e => e.Call!.DurationSeconds).NotNull().When(e => e.Call?.Outcome == CallOutcomes.Completed);
+            RuleFor(e => e.Call!.DurationSeconds).Null()
+                .When(e => e.Call is not null && e.Call.Outcome != CallOutcomes.Completed);
         });
     }
 }
