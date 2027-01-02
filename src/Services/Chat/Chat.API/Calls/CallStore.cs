@@ -44,6 +44,12 @@ public sealed class CallStore(
         return 0
         """;
 
+    private const string SwapUserLockScript = """
+        if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+        redis.call('SET', KEYS[1], ARGV[2], 'PX', ARGV[3])
+        return 1
+        """;
+
     private const string AcknowledgeScript = """
         if redis.call('HGET', KEYS[1], 'state') ~= ARGV[1] then return 0 end
         return redis.call('HSETNX', KEYS[1], 'acknowledgedAt', ARGV[2])
@@ -177,8 +183,29 @@ public sealed class CallStore(
                 : null);
     });
 
-    public Task<bool> TryLockUserAsync(string userId, string callId) => RunAsync(() =>
-        Database.StringSetAsync(UserKey(userId), callId, Options.SafetyTtl, When.NotExists));
+    // The holder's state is read in a separate step, because no script spans two hash slots. A call id is never
+    // reused, so a holder that is gone or ended stays that way between the read and the swap.
+    public Task<bool> TryLockUserAsync(string userId, string callId) => RunAsync(async () =>
+    {
+        if (await Database.StringSetAsync(UserKey(userId), callId, Options.SafetyTtl, When.NotExists))
+            return true;
+
+        var holder = (string?)await Database.StringGetAsync(UserKey(userId));
+        if (holder is null)
+            return await Database.StringSetAsync(UserKey(userId), callId, Options.SafetyTtl, When.NotExists);
+
+        var state = (string?)await Database.HashGetAsync(CallKey(holder), Field.State);
+        return (state is null or CallStates.Ended) && await SwapUserLockAsync(userId, holder, callId);
+    });
+
+    public Task<bool> TrySwapUserLockAsync(string userId, string expectedHolder, string callId) =>
+        RunAsync(() => SwapUserLockAsync(userId, expectedHolder, callId));
+
+    private async Task<bool> SwapUserLockAsync(string userId, string expectedHolder, string callId) =>
+        (long)await Database.ScriptEvaluateAsync(
+            SwapUserLockScript,
+            [UserKey(userId)],
+            [expectedHolder, callId, (long)Options.SafetyTtl.TotalMilliseconds]) == 1;
 
     public Task ReleaseUserAsync(string userId, string callId) => RunAsync(() =>
         Database.ScriptEvaluateAsync(ReleaseScript, [UserKey(userId)], [callId]));

@@ -78,7 +78,8 @@ public sealed class CallReferee(
         {
             await ReleaseUsersAsync(call);
             await store.CancelAsync(call.CallId, CallDeadlineKind.Ring);
-            return null;
+            throw new CallStateUnavailableException(
+                new InvalidOperationException($"Call {call.CallId} lost its ring deadline before it rang."));
         }
 
         var online = await IsOnlineAsync(calleeId);
