@@ -47,7 +47,7 @@ describe('call reducers', () => {
     expect(outgoing().call).toMatchObject({ callId: 'CALL1', calleeReachable: true, phase: 'calling' })
   })
 
-  it('incomingCall holds an unbound ringing call and ignores a second one', () => {
+  it('incomingCall holds an unbound ringing call and ignores the same call again', () => {
     const state = ringing()
 
     expect(state.call).toMatchObject({
@@ -57,7 +57,49 @@ describe('call reducers', () => {
       phase: 'ringing',
       bound: false,
     })
-    expect(incomingCall(state, { callId: 'CALL2', conversationId: 'C2', callerId: 'peer-C2' })).toBe(state)
+    expect(incomingCall(state, { callId: 'CALL1', conversationId: 'C1', callerId: 'peer-C1' })).toBe(state)
+  })
+
+  it('incomingCall replaces an unbound ringing call with a new one', () => {
+    const state = incomingCall(ringing(), { callId: 'CALL2', conversationId: 'C2', callerId: 'peer-C2' })
+
+    expect(state.call).toMatchObject({ callId: 'CALL2', conversationId: 'C2', phase: 'ringing', bound: false })
+  })
+
+  it('incomingCall keeps a bound or outgoing call', () => {
+    const next = { callId: 'CALL2', conversationId: 'C2', callerId: 'peer-C2' }
+    const answering = callAnswering(ringing())
+    const calling = outgoing()
+
+    expect(incomingCall(answering, next)).toBe(answering)
+    expect(incomingCall(calling, next)).toBe(calling)
+  })
+
+  it('callUpdated(reconnecting) flags only a bound call', () => {
+    expect(callUpdated(ringing(), { callId: 'CALL1', state: 'reconnecting' }).call?.reconnecting).toBe(false)
+    expect(callUpdated(connected(), { callId: 'CALL1', state: 'reconnecting' }).call?.reconnecting).toBe(true)
+  })
+
+  it('callUpdated(ringing) clears reconnecting on a call that already rings', () => {
+    const flagged = callReconnecting(callUpdated(outgoing(), { callId: 'CALL1', state: 'ringing' }), true)
+
+    expect(callUpdated(flagged, { callId: 'CALL1', state: 'ringing' }).call).toMatchObject({
+      phase: 'ringing',
+      reconnecting: false,
+    })
+  })
+
+  it('callUpdated(ringing) and (connecting) clear reconnecting', () => {
+    const flagged = callReconnecting(outgoing(), true)
+
+    expect(callUpdated(flagged, { callId: 'CALL1', state: 'ringing' }).call).toMatchObject({
+      phase: 'ringing',
+      reconnecting: false,
+    })
+    expect(callUpdated(flagged, { callId: 'CALL1', state: 'connecting' }).call).toMatchObject({
+      phase: 'connecting',
+      reconnecting: false,
+    })
   })
 
   it('callUpdated(ringing) moves an outgoing calling call to ringing', () => {

@@ -51,4 +51,23 @@ describe('createCallNotifier', () => {
     expect(registration.getNotifications).toHaveBeenCalledWith({ tag: 'C1' })
     expect(message.close).not.toHaveBeenCalled()
   })
+
+  it('closes a notification that was still opening', async () => {
+    const opened = { data: { type: 'call', conversation_id: 'C1' }, close: vi.fn() }
+    let shown = false
+    let finishShow: () => void = () => {}
+    const registration = stubRegistration('granted')
+    registration.showNotification.mockImplementation(
+      () => new Promise<undefined>((resolve) => (finishShow = () => ((shown = true), resolve(undefined)))),
+    )
+    registration.getNotifications.mockImplementation(async () => (shown ? [opened] : []))
+    const notifier = createCallNotifier()
+
+    notifier.incoming('C1', 'Test User')
+    notifier.close('C1')
+    await vi.waitFor(() => expect(registration.showNotification).toHaveBeenCalled())
+    finishShow()
+
+    await vi.waitFor(() => expect(opened.close).toHaveBeenCalled())
+  })
 })

@@ -82,7 +82,7 @@ function setUp() {
     tones,
     now: () => 1000,
   })
-  return { controller, hub, api, getMicrophone, engines, tones, notifier, track, order }
+  return { controller, hub, api, getMicrophone, createEngine, engines, tones, notifier, track, order }
 }
 
 const call = () => useChatStore.getState().call
@@ -543,5 +543,93 @@ describe('createCallController', () => {
     expect(setup.hub.endCallOnExit).toHaveBeenCalledWith({ callId: 'CALL1' })
     expect(setup.hub.endCall).not.toHaveBeenCalled()
     expect(call()).toBeNull()
+  })
+  describe('stale and early call events', () => {
+    const second = { callId: 'CALL2', conversationId: 'C2', callerId: 'peer-C2' }
+
+    it('replaces a call that only rings here with a new incoming call', async () => {
+      const setup = make()
+      setup.controller.incomingCall({ callId: 'CALL1', conversationId: 'C1', callerId: 'peer-C1' })
+
+      setup.controller.incomingCall(second)
+      await settle()
+
+      expect(call()).toMatchObject({ callId: 'CALL2', conversationId: 'C2', phase: 'ringing', bound: false })
+      expect(setup.hub.callRinging).toHaveBeenLastCalledWith({ callId: 'CALL2' })
+      expect(setup.notifier.close).toHaveBeenCalledWith('C1')
+    })
+
+    it('ignores a repeated IncomingCall for the call it holds', async () => {
+      const setup = make()
+      setup.controller.incomingCall({ callId: 'CALL1', conversationId: 'C1', callerId: 'peer-C1' })
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      setup.controller.incomingCall({ callId: 'CALL1', conversationId: 'C1', callerId: 'peer-C1' })
+      await vi.advanceTimersByTimeAsync(CLIENT_RING_TIMEOUT_MS - 10_000)
+
+      expect(setup.hub.callRinging).toHaveBeenCalledTimes(1)
+      expect(call()).toBeNull()
+    })
+
+    it('keeps a bound call when another call comes in', async () => {
+      const setup = make()
+      await answered(setup)
+      const before = call()
+
+      setup.controller.incomingCall(second)
+
+      expect(call()).toBe(before)
+      expect(setup.hub.callRinging).toHaveBeenCalledTimes(1)
+    })
+
+    const startHeld = (setup: ReturnType<typeof setUp>) => {
+      let answer: (value: { callId: string; calleeReachable: boolean }) => void = () => {}
+      setup.hub.startCall.mockImplementationOnce(
+        () => new Promise<{ callId: string; calleeReachable: boolean }>((resolve) => (answer = resolve)),
+      )
+      const starting = setup.controller.startCall('C1')
+      return { starting, answer: (callId: string) => answer({ callId, calleeReachable: true }) }
+    }
+
+    it('shows ringing that arrived before StartCall answered', async () => {
+      const setup = make()
+      const held = startHeld(setup)
+      await settle()
+
+      setup.controller.callUpdated({ callId: 'CALL1', state: 'ringing' })
+      held.answer('CALL1')
+      await held.starting
+
+      expect(call()).toMatchObject({ callId: 'CALL1', phase: 'ringing' })
+    })
+
+    it('starts the engine for an accept that arrived before StartCall answered', async () => {
+      const setup = make()
+      const held = startHeld(setup)
+      await settle()
+
+      setup.controller.callAccepted({ callId: 'CALL1' })
+      held.answer('CALL1')
+      await held.starting
+
+      expect(call()).toMatchObject({ callId: 'CALL1', phase: 'connecting' })
+      expect(setup.engines).toHaveLength(1)
+      expect(setup.createEngine).toHaveBeenCalledWith(expect.objectContaining({ role: 'caller' }))
+
+      await vi.advanceTimersByTimeAsync(CLIENT_CONNECT_TIMEOUT_MS)
+      expect(setup.hub.endCall).toHaveBeenCalledWith({ callId: 'CALL1' })
+    })
+
+    it('drops early updates for another call', async () => {
+      const setup = make()
+      const held = startHeld(setup)
+      await settle()
+
+      setup.controller.callUpdated({ callId: 'CALL9', state: 'ringing' })
+      held.answer('CALL1')
+      await held.starting
+
+      expect(call()).toMatchObject({ callId: 'CALL1', phase: 'calling' })
+    })
   })
 })

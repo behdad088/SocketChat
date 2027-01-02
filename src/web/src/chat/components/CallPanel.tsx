@@ -29,7 +29,6 @@ function CallPanel() {
           <button
             type="button"
             className="chat-call-action"
-            aria-pressed={call.muted}
             onClick={() => callController()?.setMuted(!call.muted)}
           >
             {call.muted ? 'Unmute' : 'Mute'}

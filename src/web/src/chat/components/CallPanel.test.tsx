@@ -115,6 +115,15 @@ describe('CallPanel', () => {
     expect(controller.setMuted).toHaveBeenCalledWith(false)
   })
 
+  it('labels Mute without a pressed state', () => {
+    seed(activeCall({ connectedAt: START }))
+    renderPanel()
+    expect(screen.getByRole('button', { name: 'Mute' }).hasAttribute('aria-pressed')).toBe(false)
+
+    act(() => useChatStore.setState({ call: activeCall({ connectedAt: START, muted: true }) }))
+    expect(screen.getByRole('button', { name: 'Unmute' }).hasAttribute('aria-pressed')).toBe(false)
+  })
+
   it('ends the call', () => {
     seed(activeCall({ connectedAt: START }))
     renderPanel()
@@ -149,5 +158,6 @@ describe('CallPanel', () => {
 
     expect(screen.getByText('Chat C2')).toBeDefined()
     expect(screen.getByText('Calling…')).toBeDefined()
+    expect(screen.getByRole('link').getAttribute('href')).toMatch(/\/c\/C1$/)
   })
 })
