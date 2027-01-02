@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Chat.Api.Calls;
 using Chat.Api.Hubs;
 using Chat.Api.Presence;
 using Chat.Api.Push;
@@ -118,6 +119,8 @@ public class ChatApiFixture : IAsyncLifetime
                 services.AddSingleton<IWebPushSender>(Push);
                 services.AddSingleton<IPresenceStore>(provider => new FaultyPresenceStore(
                     ActivatorUtilities.CreateInstance<PresenceStore>(provider), Faults));
+                services.AddSingleton<ICallStore>(provider => new FaultyCallStore(
+                    ActivatorUtilities.CreateInstance<CallStore>(provider), Faults));
                 services.AddSingleton<IChatEventPublisher>(provider => new FaultyChatEventPublisher(
                     ActivatorUtilities.CreateInstance<ChatEventPublisher>(provider, "urn:socketchat:chat-api"), Faults));
                 services.ConfigureMarten(options =>

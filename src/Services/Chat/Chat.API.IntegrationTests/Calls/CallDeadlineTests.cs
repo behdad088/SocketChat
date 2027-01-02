@@ -2,8 +2,11 @@ using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Calls;
 using Chat.Api.Hubs;
 using Chat.Storage.Documents;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using StackExchange.Redis;
 using static Chat.API.IntegrationTests.Calls.CallClients;
 
 namespace Chat.API.IntegrationTests.Calls;
@@ -55,6 +58,23 @@ public class CallDeadlineTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task EntryDeadline_ForALiveCall_IsReleased()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var call = await chat.SenderConnection.StartCallAsync(chat.ConversationId);
+        await chat.RecipientConnection.AcceptAsync(call.CallId);
+        var store = fixture.Factory.Services.GetRequiredService<ICallStore>();
+        await store.ScheduleAsync(call.CallId, CallDeadlineKind.Entry, DateTimeOffset.UtcNow);
+
+        await Task.Delay(TimeSpan.FromSeconds(1));
+
+        var deadlines = fixture.Factory.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+        (await deadlines.SortedSetScoreAsync(CallStore.DeadlinesKey, $"{CallDeadlineKind.Entry}:{call.CallId}"))
+            .ShouldBeNull();
+        (await store.GetAsync(call.CallId)).ShouldNotBeNull().State.ShouldBe(CallStates.Connecting);
+    }
+
+    [Fact]
     public async Task EndCall_AtTheRingDeadline_EndsOnce()
     {
         var chats = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => fixture.ChatAsync()));
@@ -65,8 +85,11 @@ public class CallDeadlineTests(ChatApiFixture fixture)
             var calleeEntries = chats.Select(chat => chat.RecipientConnection.RecordEntries()).ToList();
             var calls = await Task.WhenAll(chats.Select(chat => chat.SenderConnection.StartCallAsync(chat.ConversationId)));
 
-            await Task.Delay(RingTimeout);
-            await Task.WhenAll(chats.Select((chat, i) => chat.SenderConnection.EndAsync(calls[i].CallId)));
+            var referee = fixture.Factory.Services.GetRequiredService<CallReferee>();
+            await Task.WhenAll(chats.Select((chat, i) => Task.WhenAll(
+                referee.HandleDueAsync(
+                    new DueCallDeadline(calls[i].CallId, CallDeadlineKind.Ring, 0), CancellationToken.None),
+                referee.EndAsync(calls[i].CallId, chat.Sender, chat.SenderConnection.ConnectionId!))));
 
             for (var i = 0; i < chats.Length; i++)
             {
@@ -116,6 +139,48 @@ public class CallDeadlineTests(ChatApiFixture fixture)
             await Task.Delay(TimeSpan.FromSeconds(2));
             entries.Items.Count(message => message.Call?.CallId == call.CallId).ShouldBe(1);
             (await store.GetAsync(call.CallId)).ShouldBeNull();
+        }
+        finally
+        {
+            fixture.Faults.Clear(chat.ConversationId);
+        }
+    }
+
+    [Fact]
+    public async Task Ending_WhenCallEndedCannotBeSent_ResendsItOnceAndPublishesTheEntry()
+    {
+        await using var host = fixture.CreateHost().WithWebHostBuilder(builder => builder.ConfigureTestServices(
+            services => services.AddSingleton<HubLifetimeManager<ChatHub>, FailingCallEndedLifetimeManager>()));
+        await using var chat = await fixture.ChatAsync(host);
+        var ended = Ended(chat.SenderConnection);
+        var entries = chat.SenderConnection.RecordEntries();
+        var call = await chat.SenderConnection.StartCallAsync(chat.ConversationId);
+
+        await chat.RecipientConnection.DeclineAsync(call.CallId);
+
+        (await ended.WaitForAsync()).Outcome.ShouldBe(CallOutcomes.Declined);
+        await entries.WaitForEntryAsync(call.CallId);
+        // Beyond another claim lease (2 s)
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        ended.Items.ShouldHaveSingleItem();
+        entries.Items.Count(message => message.Call?.CallId == call.CallId).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Ending_WhenThePublishFails_SendsCallEndedOnce()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var ended = Ended(chat.SenderConnection);
+        var call = await chat.SenderConnection.StartCallAsync(chat.ConversationId);
+        fixture.Faults.FailPublish(chat.ConversationId);
+        try
+        {
+            await chat.RecipientConnection.DeclineAsync(call.CallId);
+
+            await ended.WaitForAsync();
+            // Entry retries at 2 s and every 2 s lease after it
+            await Task.Delay(TimeSpan.FromSeconds(5));
+            ended.Items.ShouldHaveSingleItem();
         }
         finally
         {

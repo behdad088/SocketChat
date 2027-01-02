@@ -36,6 +36,7 @@ public sealed class CallStore(
         public const string Duration = "duration";
         public const string MessageId = "messageId";
         public const string EndedAt = "endedAt";
+        public const string Unannounced = "unannounced";
     }
 
     private const string ReleaseScript = """
@@ -54,13 +55,14 @@ public sealed class CallStore(
         return 1
         """;
 
-    // ARGV: message id, end time, the lost field OnlyIfLost names (or ''), the completed outcome, then state/outcome
-    // pairs. A completed call counts whole seconds from connectedAt, or 0 if it never connected.
+    // ARGV: message id, end time, the lost field OnlyIfLost names (or ''), the completed outcome, '1' to announce (else
+    // '0'), then state/outcome pairs. A completed call counts whole seconds from connectedAt, or 0 if it never
+    // connected.
     private const string EndScript = """
         local state = redis.call('HGET', KEYS[1], 'state')
         if not state then return false end
         local outcome = false
-        for i = 5, #ARGV, 2 do
+        for i = 6, #ARGV, 2 do
             if ARGV[i] == state then outcome = ARGV[i + 1] end
         end
         if not outcome then return false end
@@ -76,6 +78,7 @@ public sealed class CallStore(
         end
         redis.call('HSET', KEYS[1], 'state', 'ended', 'outcome', outcome, 'duration', duration,
             'messageId', ARGV[1], 'endedAt', ARGV[2])
+        if ARGV[5] == '1' then redis.call('HSET', KEYS[1], 'unannounced', '1') end
         return { outcome, duration }
         """;
 
@@ -92,7 +95,9 @@ public sealed class CallStore(
     private const string RejoinScript = """
         local state = redis.call('HGET', KEYS[1], 'state')
         if not state or state == 'ended' then return 0 end
-        if not redis.call('HGET', KEYS[1], ARGV[1]) then return 0 end
+        local bound = redis.call('HGET', KEYS[1], ARGV[1])
+        if not bound then return 0 end
+        if bound == ARGV[2] and not redis.call('HGET', KEYS[1], ARGV[3]) then return 2 end
         redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
         redis.call('HDEL', KEYS[1], ARGV[3])
         return 1
@@ -104,6 +109,13 @@ public sealed class CallStore(
             redis.call('ZADD', KEYS[1], ARGV[3], member)
         end
         return due
+        """;
+
+    // ZSCORE answers a string, so the scores are compared as numbers.
+    private const string ReleaseClaimScript = """
+        local score = redis.call('ZSCORE', KEYS[1], ARGV[1])
+        if score and tonumber(score) == tonumber(ARGV[2]) then return redis.call('ZREM', KEYS[1], ARGV[1]) end
+        return 0
         """;
 
     private CallOptions Options => options.Value;
@@ -160,7 +172,8 @@ public sealed class CallStore(
                     outcome,
                     int.TryParse(fields[Field.Duration], out var duration) ? duration : null,
                     fields[Field.MessageId],
-                    Time(fields[Field.EndedAt]))
+                    Time(fields[Field.EndedAt]),
+                    fields.ContainsKey(Field.Unannounced))
                 : null);
     });
 
@@ -177,6 +190,9 @@ public sealed class CallStore(
         (long)await Database.ScriptEvaluateAsync(
             AcknowledgeScript, [CallKey(callId)], [CallStates.Ringing, at.ToUnixTimeMilliseconds()]) == 1);
 
+    public Task<bool> TryMarkRingingAsync(string callId) =>
+        TransitionAsync(callId, CallStates.Starting, CallStates.Ringing);
+
     public Task<bool> TryAcceptAsync(string callId, string calleeConnectionId, DateTimeOffset at) =>
         TransitionAsync(callId, CallStates.Ringing, CallStates.Connecting,
             Field.CalleeConnection, calleeConnectionId, Field.AcceptedAt, at.ToUnixTimeMilliseconds());
@@ -185,7 +201,11 @@ public sealed class CallStore(
         TransitionAsync(callId, CallStates.Connecting, CallStates.Connected,
             Field.ConnectedAt, at.ToUnixTimeMilliseconds());
 
-    public Task<CallEnding?> TryEndAsync(string callId, CallEndRule rule, string messageId, DateTimeOffset at) =>
+    public Task MarkAnnouncedAsync(string callId) => RunAsync(() =>
+        Database.HashDeleteAsync(CallKey(callId), Field.Unannounced));
+
+    public Task<CallEnding?> TryEndAsync(
+        string callId, CallEndRule rule, string messageId, DateTimeOffset at, bool announce) =>
         RunAsync(async () =>
         {
             RedisValue[] arguments =
@@ -194,6 +214,7 @@ public sealed class CallStore(
                 at.ToUnixTimeMilliseconds(),
                 rule.OnlyIfLost is { } side ? LostField(side) : "",
                 CallOutcomes.Completed,
+                announce ? "1" : "0",
                 ..rule.OutcomeByState.SelectMany(pair => new RedisValue[] { pair.Key, pair.Value })
             ];
             var result = await Database.ScriptEvaluateAsync(EndScript, [CallKey(callId)], arguments);
@@ -205,7 +226,8 @@ public sealed class CallStore(
                 ended[0].ToString(),
                 int.TryParse(ended[1].ToString(), out var duration) ? duration : null,
                 messageId,
-                DateTimeOffset.FromUnixTimeMilliseconds(at.ToUnixTimeMilliseconds()));
+                DateTimeOffset.FromUnixTimeMilliseconds(at.ToUnixTimeMilliseconds()),
+                announce);
         });
 
     public Task<bool> TryMarkLostAsync(string callId, CallSide side, string connectionId, DateTimeOffset at) =>
@@ -214,9 +236,9 @@ public sealed class CallStore(
             [CallKey(callId)],
             [ConnectionField(side), connectionId, LostField(side), at.ToUnixTimeMilliseconds()]) == 1);
 
-    public Task<bool> TryRejoinAsync(string callId, CallSide side, string connectionId) =>
-        RunAsync(async () => (long)await Database.ScriptEvaluateAsync(
-            RejoinScript, [CallKey(callId)], [ConnectionField(side), connectionId, LostField(side)]) == 1);
+    public Task<CallRejoinResult> TryRejoinAsync(string callId, CallSide side, string connectionId) =>
+        RunAsync(async () => (CallRejoinResult)(int)await Database.ScriptEvaluateAsync(
+            RejoinScript, [CallKey(callId)], [ConnectionField(side), connectionId, LostField(side)]));
 
     public Task DeleteAsync(string callId) => RunAsync(() => Database.KeyDeleteAsync(CallKey(callId)));
 
@@ -226,13 +248,18 @@ public sealed class CallStore(
     public Task CancelAsync(string callId, CallDeadlineKind kind) => RunAsync(() =>
         Database.SortedSetRemoveAsync(DeadlinesKey, Member(callId, kind)));
 
+    public Task ReleaseClaimAsync(DueCallDeadline due) => RunAsync(() =>
+        Database.ScriptEvaluateAsync(
+            ReleaseClaimScript, [DeadlinesKey], [Member(due.CallId, due.Kind), due.ClaimedUntil]));
+
     public Task<IReadOnlyList<DueCallDeadline>> TakeDueAsync(int max) =>
         RunAsync<IReadOnlyList<DueCallDeadline>>(async () =>
         {
             var now = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+            var claimedUntil = now + (long)Options.ClaimLease.TotalMilliseconds;
             var claimed = (RedisValue[])(await Database.ScriptEvaluateAsync(
-                ClaimScript, [DeadlinesKey], [now, max, now + (long)Options.ClaimLease.TotalMilliseconds]))!;
-            return claimed.Select(member => Parse(member.ToString())).OfType<DueCallDeadline>().ToList();
+                ClaimScript, [DeadlinesKey], [now, max, claimedUntil]))!;
+            return claimed.Select(member => Parse(member.ToString(), claimedUntil)).OfType<DueCallDeadline>().ToList();
         });
 
     private Task<bool> TransitionAsync(string callId, string from, string to, params RedisValue[] fields) =>
@@ -247,11 +274,11 @@ public sealed class CallStore(
 
     private static string Member(string callId, CallDeadlineKind kind) => $"{kind}:{callId}";
 
-    private static DueCallDeadline? Parse(string member)
+    private static DueCallDeadline? Parse(string member, long claimedUntil)
     {
         var separator = member.IndexOf(':');
         return separator > 0 && Enum.TryParse<CallDeadlineKind>(member[..separator], out var kind)
-            ? new DueCallDeadline(member[(separator + 1)..], kind)
+            ? new DueCallDeadline(member[(separator + 1)..], kind, claimedUntil)
             : null;
     }
 

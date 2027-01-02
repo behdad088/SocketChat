@@ -25,17 +25,8 @@ public sealed class CallNotifier(
 
     public async Task NotifyIncomingAsync(CallState call, CancellationToken ct)
     {
-        if (!options.Value.IsConfigured)
-            return;
-
         await using var session = store.QuerySession();
-        var channel = await session.LoadAsync<UserChannelDocument>(
-            UserChannelDocument.CreateId(call.CalleeId, call.CallerId), ct);
-        if (channel?.State == ChannelState.Muted)
-            return;
-
-        var subscriptions = await listPushSubscriptions(
-            session, new ListPushSubscriptionsParameters(call.CalleeId), ct);
+        var subscriptions = await SubscriptionsToNotifyAsync(session, call.CalleeId, call.CallerId, ct);
         if (subscriptions.Count == 0)
             return;
 
@@ -51,10 +42,24 @@ public sealed class CallNotifier(
             call.CalleeId, subscriptions, payload, new PushMessageOptions(Ttl, "high", call.ConversationId), ct);
     }
 
-    public async Task<bool> HasSubscriptionsAsync(string userId, CancellationToken ct)
+    public async Task<bool> CanNotifyAsync(string calleeId, string callerId, CancellationToken ct)
     {
         await using var session = store.QuerySession();
-        return (await listPushSubscriptions(session, new ListPushSubscriptionsParameters(userId), ct)).Count > 0;
+        return (await SubscriptionsToNotifyAsync(session, calleeId, callerId, ct)).Count > 0;
+    }
+
+    private async Task<IReadOnlyList<PushSubscriptionDocument>> SubscriptionsToNotifyAsync(
+        IQuerySession session, string calleeId, string callerId, CancellationToken ct)
+    {
+        if (!options.Value.IsConfigured)
+            return [];
+
+        var channel = await session.LoadAsync<UserChannelDocument>(
+            UserChannelDocument.CreateId(calleeId, callerId), ct);
+        if (channel?.State == ChannelState.Muted)
+            return [];
+
+        return await listPushSubscriptions(session, new ListPushSubscriptionsParameters(calleeId), ct);
     }
 
     private sealed record CallPushPayload(
