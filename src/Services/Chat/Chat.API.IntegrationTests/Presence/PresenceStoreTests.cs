@@ -2,6 +2,8 @@ using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Presence;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using StackExchange.Redis;
 
 namespace Chat.API.IntegrationTests.Presence;
@@ -97,6 +99,80 @@ public class PresenceStoreTests(ChatApiFixture fixture) : IAsyncLifetime
             await database.KeyDeleteAsync(PresenceStore.UserKey(user));
             await database.SortedSetRemoveAsync(PresenceStore.ConnectionsKey, member);
         }
+    }
+
+    [Fact]
+    public async Task ExpireConnections_AfterTheUserKeyExpired_StillQueuesTheOfflineCheck()
+    {
+        var user = NewUser();
+        await _store.ConnectAsync(user, NewConnection());
+        // The user key's Redis TTL is the connection TTL, so it is usually gone by the time the sweep runs.
+        await _redis.GetDatabase().KeyDeleteAsync(PresenceStore.UserKey(user));
+        _time.Advance(Settings.ConnectionTtl + TimeSpan.FromSeconds(1));
+
+        var expired = await _store.ExpireConnectionsAsync(Max);
+
+        expired.ShouldContain(connection => connection.UserId == user);
+        (await TakeDueAsync(user)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Disconnect_OfAConnectionAddedBackAfterItExpired_SchedulesOffline()
+    {
+        var user = NewUser();
+        var connection = NewConnection();
+        await _store.ConnectAsync(user, connection);
+        _time.Advance(Settings.ConnectionTtl + TimeSpan.FromSeconds(1));
+        await _store.ExpireConnectionsAsync(Max);
+        _time.Advance(Settings.OfflineGrace);
+        await _store.CompleteOfflineAsync((await TakeDueAsync(user)).ShouldHaveSingleItem());
+        await _store.ConnectAsync(user, connection);
+
+        await _store.DisconnectAsync(user, connection);
+
+        _time.Advance(Settings.OfflineGrace);
+        (await TakeDueAsync(user)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task ExpireConnections_AfterQueueingTheOfflineCheckFailed_QueuesIt()
+    {
+        var failing = FailingQueueRedis.Wrap(_redis);
+        var store = new PresenceStore(failing, _time, Options.Create(Settings));
+        var user = NewUser();
+        var connection = NewConnection();
+        await store.ConnectAsync(user, connection);
+        await Should.ThrowAsync<PresenceUnavailableException>(() => store.DisconnectAsync(user, connection));
+        _time.Advance(Settings.ConnectionTtl + TimeSpan.FromSeconds(1));
+
+        var expired = await store.ExpireConnectionsAsync(Max);
+
+        expired.ShouldContain(expiredConnection => expiredConnection.UserId == user);
+        _time.Advance(Settings.OfflineGrace);
+        (await TakeDueAsync(user)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task ExpireConnections_OfAConnectionAlreadyDisconnected_ChangesNothing()
+    {
+        var user = NewUser();
+        var connection = NewConnection();
+        await _store.ConnectAsync(user, connection);
+        await _store.DisconnectAsync(user, connection);
+        _time.Advance(Settings.OfflineGrace);
+        await _store.CompleteOfflineAsync((await TakeDueAsync(user)).ShouldHaveSingleItem());
+        var database = _redis.GetDatabase();
+        var lastOnlineKey = $"chat:presence:{{{user}}}:last-online";
+        var lastOnline = await database.StringGetAsync(lastOnlineKey);
+        // The shared-set removal of the disconnect failed, so the member is still there for the expiry sweep.
+        await database.SortedSetAddAsync(PresenceStore.ConnectionsKey, $"{user}/{connection}", 0);
+        _time.Advance(Settings.ConnectionTtl);
+
+        await _store.ExpireConnectionsAsync(Max);
+
+        (await database.StringGetAsync(lastOnlineKey)).ShouldBe(lastOnline);
+        _time.Advance(Settings.OfflineGrace);
+        (await TakeDueAsync(user)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -263,4 +339,36 @@ public class PresenceStoreTests(ChatApiFixture fixture) : IAsyncLifetime
     private static string NewUser() => Guid.NewGuid().ToString();
 
     private static string NewConnection() => Guid.NewGuid().ToString("N");
+
+    // Fails the first script that queues an offline check, as a Redis error between two store calls would.
+    public class FailingQueueRedis : DispatchProxy
+    {
+        private object _inner = null!;
+        private StrongBox<int> _failed = null!;
+
+        public static IConnectionMultiplexer Wrap(IConnectionMultiplexer inner) =>
+            Create<IConnectionMultiplexer>(inner, new StrongBox<int>());
+
+        private static T Create<T>(object inner, StrongBox<int> failed) where T : class
+        {
+            var proxy = Create<T, FailingQueueRedis>();
+            var self = (FailingQueueRedis)(object)proxy;
+            self._inner = inner;
+            self._failed = failed;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name == nameof(IConnectionMultiplexer.GetDatabase))
+                return Create<IDatabase>(method.Invoke(_inner, args)!, _failed);
+
+            if (method.Name == nameof(IDatabase.ScriptEvaluateAsync) && args![0] is string script &&
+                script.Contains("'NX'") && Interlocked.Exchange(ref _failed.Value, 1) == 0)
+                return Task.FromException<RedisResult>(new RedisConnectionException(
+                    ConnectionFailureType.SocketFailure, "The queue script failed"));
+
+            return method.Invoke(_inner, args);
+        }
+    }
 }

@@ -62,6 +62,7 @@ export type StartChatResult =
   | { outcome: 'self' }
   | { outcome: 'too_many_lookups' }
   | { outcome: 'too_many_chats' }
+  | { outcome: 'cancelled' }
 
 export interface ChatActions {
   startSession(me: string): void
@@ -275,6 +276,14 @@ export const useChatStore = create<ChatStore>()((set, get) => {
       if (quoted === 'missing' || (typeof quoted === 'object' && quoted.conversationId !== conversationId)) {
         return 'missing'
       }
+      if (!get().messages[conversationId]?.loaded) {
+        try {
+          await get().loadHistory(conversationId, false)
+        } catch {
+          return 'failed'
+        }
+        if (signal.aborted || !sameSession(started)) return 'cancelled'
+      }
       for (;;) {
         const conversation = get().messages[conversationId]
         if (conversation?.byId[messageId]) return 'found'
@@ -353,14 +362,18 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     },
 
     async startChatByEmail(email) {
+      const started = session
       const user = await refusedAs429(() => api.findUserByEmail(email.trim()))
+      if (!sameSession(started)) return { outcome: 'cancelled' }
       if (user === TOO_MANY) return { outcome: 'too_many_lookups' }
       if (!user) return { outcome: 'not_found' }
       if (user.user_id === get().me) return { outcome: 'self' }
 
       const conversationId = await refusedAs429(() => api.startConversation(user.user_id))
+      if (!sameSession(started)) return { outcome: 'cancelled' }
       if (conversationId === TOO_MANY) return { outcome: 'too_many_chats' }
       await get().loadConversation(conversationId)
+      if (!sameSession(started)) return { outcome: 'cancelled' }
       return { outcome: 'started', conversationId }
     },
 

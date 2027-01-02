@@ -3,12 +3,13 @@ using StackExchange.Redis;
 
 namespace Chat.Api.Presence;
 
-// | Key                                  | Type   | Member or value               | Score                                    |
-// |--------------------------------------|--------|-------------------------------|------------------------------------------|
-// | chat:presence:{<userId>}             | zset   | connection id                 | expiry (Unix ms)                         |
-// | chat:presence:{<userId>}:last-online | string | last online (Unix ms)         |                                          |
-// | chat:presence:connections            | zset   | <userId>/<connectionId>       | expiry (Unix ms)                         |
-// | chat:presence:offline-due            | zset   | <userId>, or claimed:<userId> | check due, or end of its claim (Unix ms) |
+// | Key                                             | Type   | Member or value                 | Score                                    |
+// |-------------------------------------------------|--------|---------------------------------|------------------------------------------|
+// | chat:presence:{<userId>}                        | zset   | connection id                   | expiry (Unix ms)                         |
+// | chat:presence:{<userId>}:last-online            | string | last online (Unix ms)           |                                          |
+// | chat:presence:{<userId>}:removed:<connectionId> | string | 1, for twice the connection TTL |                                          |
+// | chat:presence:connections                       | zset   | <userId>/<connectionId>         | expiry (Unix ms)                         |
+// | chat:presence:offline-due                       | zset   | <userId>, or claimed:<userId>   | check due, or end of its claim (Unix ms) |
 // A connection lives until its expiry, which each heartbeat pushes forward. The two shared sets let any instance
 // expire the connections of one that died and run the offline checks it had scheduled. Each script touches one hash
 // slot, so the steps that span the shared sets and a user's keys are ordered to be safe to repeat instead.
@@ -21,6 +22,7 @@ public sealed class PresenceStore(
     public const string OfflineDueKey = "chat:presence:offline-due";
 
     private const string ConnectScript = """
+        redis.call('DEL', KEYS[2])
         redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
         local live = redis.call('ZCARD', KEYS[1])
         redis.call('ZADD', KEYS[1], ARGV[2], ARGV[3])
@@ -29,6 +31,9 @@ public sealed class PresenceStore(
         """;
 
     private const string DisconnectScript = """
+        if redis.call('EXISTS', KEYS[3]) == 1 then
+            return -1
+        end
         redis.call('ZREM', KEYS[1], ARGV[2])
         redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
         local live = redis.call('ZCARD', KEYS[1])
@@ -83,13 +88,16 @@ public sealed class PresenceStore(
 
     private static string LastOnlineKey(string userId) => $"chat:presence:{{{userId}}}:last-online";
 
+    private static string RemovedKey(string userId, string connectionId) =>
+        $"chat:presence:{{{userId}}}:removed:{connectionId}";
+
     public Task<bool> ConnectAsync(string userId, string connectionId) => RunAsync(async () =>
     {
         var now = Now();
         var expiry = now + (long)Options.ConnectionTtl.TotalMilliseconds;
         var live = (long)await Database.ScriptEvaluateAsync(
             ConnectScript,
-            [UserKey(userId)],
+            [UserKey(userId), RemovedKey(userId, connectionId)],
             [now, expiry, connectionId, (long)Options.ConnectionTtl.TotalMilliseconds]);
         await Database.SortedSetAddAsync(ConnectionsKey, Member(userId, connectionId), expiry);
         var cancelled = (long)await Database.ScriptEvaluateAsync(CancelScript, [OfflineDueKey], [userId]);
@@ -176,16 +184,21 @@ public sealed class PresenceStore(
     }
 
     // Callers run this before the connection leaves the shared set, so a failure in between leaves the connection
-    // to be expired again.
+    // to be expired again. The removal is marked last, for twice the connection TTL, longer than the member can stay
+    // in the shared set: a repeat after a complete removal changes nothing, and one after a partial removal redoes it.
+    // Connecting again clears the mark.
     private async Task RemoveConnectionAsync(string userId, string connectionId, long offlineDue)
     {
         var lastOnline = offlineDue - (long)Options.OfflineGrace.TotalMilliseconds;
         var live = (long)await Database.ScriptEvaluateAsync(
             DisconnectScript,
-            [UserKey(userId), LastOnlineKey(userId)],
+            [UserKey(userId), LastOnlineKey(userId), RemovedKey(userId, connectionId)],
             [Now(), connectionId, lastOnline, (long)LastOnlineTtl.TotalMilliseconds]);
+        if (live < 0)
+            return;
         if (live == 0)
             await Database.ScriptEvaluateAsync(QueueScript, [OfflineDueKey], [userId, offlineDue]);
+        await Database.StringSetAsync(RemovedKey(userId, connectionId), 1, Options.ConnectionTtl * 2);
     }
 
     private long Now() => timeProvider.GetUtcNow().ToUnixTimeMilliseconds();

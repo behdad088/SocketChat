@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChatApiError, chatApi } from '../api/chatApi.ts'
 import type { ChatHub } from '../api/hubClient.ts'
 import { setChatApi, setChatHub, useChatStore } from './chatStore.ts'
-import { historyLoaded } from './reducers/messages.ts'
-import { callHubMethods, channelDto, messageDto, messageId } from '../../test/chatFixtures.ts'
+import { historyLoaded, messageReceived } from './reducers/messages.ts'
+import { callHubMethods, channelDto, messageDto, messageId, received } from '../../test/chatFixtures.ts'
 
 function loadedWith(numbers: number[], nextBefore: string | null) {
   useChatStore.getState().startSession('me')
@@ -51,6 +51,28 @@ describe('useChatStore', () => {
     await useChatStore.getState().loadList('active', false)
 
     expect(listChannels).toHaveBeenCalledTimes(2)
+  })
+
+  it('startChatByEmail drops a result from a previous session', async () => {
+    let resolveStart!: (conversationId: string) => void
+    const getConversation = vi.fn()
+    setChatApi({
+      ...chatApi,
+      findUserByEmail: vi.fn().mockResolvedValue({ user_id: 'peer', display_name: 'Peer', username: 'peer' }),
+      startConversation: vi.fn().mockReturnValueOnce(new Promise((resolve) => (resolveStart = resolve))),
+      getConversation,
+    })
+    useChatStore.getState().startSession('me')
+    const started = useChatStore.getState().startChatByEmail('peer@test.com')
+    await vi.waitFor(() => expect(resolveStart).toBeDefined())
+    useChatStore.getState().reset()
+    useChatStore.getState().startSession('other')
+
+    resolveStart('C1')
+
+    expect((await started).outcome).toBe('cancelled')
+    expect(getConversation).not.toHaveBeenCalled()
+    expect(useChatStore.getState().channels).toEqual({})
   })
 
   it('the same user signing in again is not blocked by their own earlier list load', async () => {
@@ -288,6 +310,36 @@ describe('useChatStore', () => {
 
       expect(await find(messageId(50), controller.signal)).toBe('cancelled')
       expect(getMessages).toHaveBeenCalledTimes(1)
+    })
+
+    it('findMessage waits for the opening page', async () => {
+      let resolvePage!: (value: ReturnType<typeof page>) => void
+      const getMessages = vi.fn().mockReturnValueOnce(new Promise((resolve) => (resolvePage = resolve)))
+      setChatApi({ ...chatApi, getMessages })
+      useChatStore.getState().startSession('me')
+      useChatStore.setState((store) => messageReceived(store, received(301, { conversationId: 'C1' })))
+      const opening = useChatStore.getState().loadHistory('C1', false)
+
+      const found = find(messageId(250))
+      resolvePage(page([250, 300], messageId(250)))
+      await opening
+
+      expect(await found).toBe('found')
+    })
+
+    it('findMessage reports failed when the opening page fails', async () => {
+      let rejectPage!: (reason: Error) => void
+      const getMessages = vi.fn().mockReturnValueOnce(new Promise((_, reject) => (rejectPage = reject)))
+      setChatApi({ ...chatApi, getMessages })
+      useChatStore.getState().startSession('me')
+      useChatStore.setState((store) => messageReceived(store, received(301, { conversationId: 'C1' })))
+      const opening = useChatStore.getState().loadHistory('C1', false).catch(() => {})
+
+      const found = find(messageId(250))
+      rejectPage(new Error('offline'))
+      await opening
+
+      expect(await found).toBe('failed')
     })
 
     it('findMessage waits for a page already in flight', async () => {

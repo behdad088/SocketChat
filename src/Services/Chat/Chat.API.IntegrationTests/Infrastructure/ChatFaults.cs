@@ -31,6 +31,7 @@ public sealed class ChatFaults
 
     public IDisposable FailDatabase()
     {
+        _refusedCommands.Clear();
         Interlocked.Increment(ref _databaseDown);
         return new Restore(() => Interlocked.Decrement(ref _databaseDown));
     }

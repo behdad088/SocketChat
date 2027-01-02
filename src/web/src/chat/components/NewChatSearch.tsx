@@ -35,6 +35,8 @@ function NewChatSearch({ filter, onFilterChange }: NewChatSearchProps) {
         setResult(null)
         onFilterChange('')
         navigate(`/c/${started.conversationId}`)
+      } else if (started.outcome === 'cancelled') {
+        setResult(null)
       } else {
         setResult({ email, outcome: started.outcome })
       }

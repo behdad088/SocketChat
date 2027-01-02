@@ -4,8 +4,10 @@ using System.Text.Json;
 using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Authentication;
 using Chat.Api.Hubs;
+using Chat.Storage.Commands;
 using Chat.Storage.Documents;
 using Marten;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Chat.API.IntegrationTests.Features;
@@ -82,6 +84,30 @@ public class SettingsTests(ChatApiFixture fixture)
 
         (await PutAsync(caller, new { read_receipts = false })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
+        await using var session = fixture.Factory.Services.GetRequiredService<IDocumentStore>().QuerySession();
+        (await session.LoadAsync<UserSettingsDocument>(caller)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Put_WhenTheAccountIsDeletedDuringTheSave_LeavesNoSettings()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        await using var host = fixture.CreateHost().WithWebHostBuilder(builder => builder.ConfigureTestServices(
+            services => services.AddSingleton<SetReadReceipts>(provider =>
+            {
+                var set = provider.GetRequiredService<SetReadReceiptsCommand>().Execute;
+                return async (session, parameters, ct) =>
+                {
+                    await fixture.Seed.DeleteProfileAsync(caller);
+                    return await set(session, parameters, ct);
+                };
+            })));
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", TestTokens.Create(caller));
+
+        using var response = await client.PutAsJsonAsync(Path, new { read_receipts = false });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         await using var session = fixture.Factory.Services.GetRequiredService<IDocumentStore>().QuerySession();
         (await session.LoadAsync<UserSettingsDocument>(caller)).ShouldBeNull();
     }

@@ -49,6 +49,11 @@ function Composer({ onSend, onTextChange, replyTo = null, onCancelReply, disable
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Escape' && pickerOpen) {
+      event.preventDefault()
+      setPickerOpen(false)
+      return
+    }
     if (event.key === 'Escape' && replyTo) {
       event.preventDefault()
       onCancelReply?.()
