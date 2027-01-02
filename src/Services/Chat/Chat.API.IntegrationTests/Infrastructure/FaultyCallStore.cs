@@ -12,13 +12,15 @@ public sealed class FaultyCallStore(ICallStore inner, ChatFaults faults) : ICall
     public Task<bool> TryLockUserAsync(string userId, string callId) =>
         faults.LockUserFails(userId) ? throw Unavailable() : inner.TryLockUserAsync(userId, callId);
 
-    public Task ReleaseUserAsync(string userId, string callId) => inner.ReleaseUserAsync(userId, callId);
+    public Task ReleaseUserAsync(string userId, string callId) =>
+        faults.ReleaseUserFails(userId) ? throw Unavailable() : inner.ReleaseUserAsync(userId, callId);
 
     public Task<string?> ActiveCallOfAsync(string userId) => inner.ActiveCallOfAsync(userId);
 
     public Task<bool> TryAcknowledgeAsync(string callId, DateTimeOffset at) => inner.TryAcknowledgeAsync(callId, at);
 
-    public Task<bool> TryMarkRingingAsync(string callId) => inner.TryMarkRingingAsync(callId);
+    public Task<bool> TryMarkRingingAsync(string callId) =>
+        faults.TakeMarkRingingRefusal() ? Task.FromResult(false) : inner.TryMarkRingingAsync(callId);
 
     public Task<bool> TryAcceptAsync(string callId, string calleeConnectionId, DateTimeOffset at) =>
         inner.TryAcceptAsync(callId, calleeConnectionId, at);

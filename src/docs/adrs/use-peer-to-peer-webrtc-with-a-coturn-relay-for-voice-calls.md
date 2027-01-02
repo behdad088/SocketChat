@@ -74,7 +74,7 @@ Calls are peer-to-peer WebRTC. The signalling goes over ChatHub. A self-hosted c
 | Key | Type | Holds |
 | --- | --- | --- |
 | `chat:call:{<callId>}` | hash | conversation, caller, callee, state, both bound connections, times, and, once ended, the outcome, duration and entry message id, and `unannounced` until `CallEnded` is sent |
-| `chat:call:user:{<userId>}` | string | the user's active call id: the busy lock |
+| `chat:call:user:{<userId>}` | string | the user's active call id: the busy lock, free once that call is gone or ended |
 | `chat:call:deadlines` | sorted set | `<kind>:<callId>` members, scored by when they are due |
 
 Every key expires after 6 h at the latest, so a bug can never leave a user busy for ever.
@@ -87,6 +87,10 @@ Every key expires after 6 h at the latest, so a bug can never leave a user busy 
 - **No script spans two hash slots,** so the store works on Redis Cluster, as the rest of Chat.API's Redis code does.
   The atomic part of each change is a script on the call's hash. Steps that touch other keys are ordered so that
   repeating them is safe.
+- **Taking a busy lock checks its holder in a separate step.** When the lock is taken, the store reads the holder
+  call's `state`; if the call is gone or ended, a one-key script swaps the lock only if it still names that holder. A
+  call id is never reused, so a dead holder stays dead between the read and the swap. A release that failed, or a crash
+  between ending a call and releasing its users, therefore never leaves anyone busy until the 6 h expiry.
 - **Ending a call:**
 
   | Step | A crash after it leaves |

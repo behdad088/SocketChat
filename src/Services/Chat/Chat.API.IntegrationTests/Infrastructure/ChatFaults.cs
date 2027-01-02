@@ -19,6 +19,8 @@ public sealed class ChatFaults
     private readonly ConcurrentDictionary<string, byte> _lastOnline = new();
     private readonly ConcurrentDictionary<(string CallId, CallDeadlineKind Kind), byte> _schedule = new();
     private readonly ConcurrentDictionary<string, byte> _lockUser = new();
+    private readonly ConcurrentDictionary<string, byte> _releaseUser = new();
+    private int _markRingingRefusals;
     private readonly ConcurrentDictionary<string, Func<Task>> _afterTakeDueOffline = new();
     private readonly ConcurrentDictionary<string, Func<Task>> _beforeIsPending = new();
     private readonly ConcurrentDictionary<string, Func<Task>> _afterCorrelationLookup = new();
@@ -139,6 +141,16 @@ public sealed class ChatFaults
     public void RestoreLockUser(string userId) => _lockUser.TryRemove(userId, out _);
 
     public bool LockUserFails(string userId) => _lockUser.ContainsKey(userId);
+
+    public void FailReleaseUser(string userId) => _releaseUser[userId] = 0;
+
+    public void RestoreReleaseUser(string userId) => _releaseUser.TryRemove(userId, out _);
+
+    public bool ReleaseUserFails(string userId) => _releaseUser.ContainsKey(userId);
+
+    public void RefuseMarkRingingOnce() => Interlocked.Exchange(ref _markRingingRefusals, 1);
+
+    public bool TakeMarkRingingRefusal() => Interlocked.Exchange(ref _markRingingRefusals, 0) == 1;
 
     public void Clear(string conversationId)
     {

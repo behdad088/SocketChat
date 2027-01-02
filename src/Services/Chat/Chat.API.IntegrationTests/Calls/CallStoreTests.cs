@@ -41,12 +41,69 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
     public async Task TryLockUser_ForASecondCall_Fails()
     {
         var user = NewUser();
-        var first = NewCallId();
+        var first = (await RingingCallAsync()).CallId;
 
         (await _store.TryLockUserAsync(user, first)).ShouldBeTrue();
         (await _store.TryLockUserAsync(user, NewCallId())).ShouldBeFalse();
 
         (await _store.ActiveCallOfAsync(user)).ShouldBe(first);
+    }
+
+    [Fact]
+    public async Task TryLockUser_WhenTheHeldCallIsGone_TakesTheLock()
+    {
+        var user = NewUser();
+        await _store.TryLockUserAsync(user, NewCallId());
+        var next = NewCallId();
+
+        (await _store.TryLockUserAsync(user, next)).ShouldBeTrue();
+
+        (await _store.ActiveCallOfAsync(user)).ShouldBe(next);
+        var ttl = (await _redis.GetDatabase().KeyTimeToLiveAsync(CallStore.UserKey(user))).ShouldNotBeNull();
+        ttl.ShouldBeGreaterThan(TimeSpan.Zero);
+        ttl.ShouldBeLessThanOrEqualTo(Settings.SafetyTtl);
+    }
+
+    [Fact]
+    public async Task TryLockUser_WhenTheHeldCallHasEnded_TakesTheLock()
+    {
+        var user = NewUser();
+        var held = await RingingCallAsync();
+        await _store.TryLockUserAsync(user, held.CallId);
+        await _store.TryEndAsync(held.CallId, EndByCaller, NewCallId(), Now(), announce: false);
+        var next = NewCallId();
+
+        (await _store.TryLockUserAsync(user, next)).ShouldBeTrue();
+
+        (await _store.ActiveCallOfAsync(user)).ShouldBe(next);
+    }
+
+    [Theory]
+    [InlineData(CallStates.Starting)]
+    [InlineData(CallStates.Connected)]
+    public async Task TryLockUser_WhileTheHeldCallIsLive_Fails(string state)
+    {
+        var user = NewUser();
+        var held = await CallInAsync(state);
+        await _store.TryLockUserAsync(user, held.CallId);
+
+        (await _store.TryLockUserAsync(user, NewCallId())).ShouldBeFalse();
+
+        (await _store.ActiveCallOfAsync(user)).ShouldBe(held.CallId);
+    }
+
+    [Fact]
+    public async Task TryLockUser_WhenTheLockChangedAfterTheRead_Fails()
+    {
+        var user = NewUser();
+        var gone = NewCallId();
+        await _store.TryLockUserAsync(user, gone);
+        var live = await RingingCallAsync();
+        await _redis.GetDatabase().StringSetAsync(CallStore.UserKey(user), live.CallId);
+
+        (await _store.TrySwapUserLockAsync(user, gone, NewCallId())).ShouldBeFalse();
+
+        (await _store.ActiveCallOfAsync(user)).ShouldBe(live.CallId);
     }
 
     [Fact]

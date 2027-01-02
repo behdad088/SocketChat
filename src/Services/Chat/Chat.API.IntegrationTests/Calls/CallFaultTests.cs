@@ -41,6 +41,43 @@ public class CallFaultTests(ChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task EndCall_WhenReleasingTheUsersFails_LetsThemCallAgain()
+    {
+        await using var chat = await fixture.ChatAsync();
+        var callId = await ConnectedCallAsync(chat);
+        var callerEnded = chat.SenderConnection.Record<CallEndedNotification>(nameof(IChatClient.CallEnded));
+        var calleeEnded = chat.RecipientConnection.Record<CallEndedNotification>(nameof(IChatClient.CallEnded));
+        fixture.Faults.FailReleaseUser(chat.Sender);
+        fixture.Faults.FailReleaseUser(chat.Recipient);
+        try
+        {
+            await chat.SenderConnection.EndAsync(callId);
+            await callerEnded.WaitForAsync();
+            await calleeEnded.WaitForAsync();
+
+            var next = await chat.RecipientConnection.StartCallAsync(chat.ConversationId);
+
+            next.CallId.ShouldNotBe(callId);
+        }
+        finally
+        {
+            fixture.Faults.RestoreReleaseUser(chat.Sender);
+            fixture.Faults.RestoreReleaseUser(chat.Recipient);
+        }
+    }
+
+    [Fact]
+    public async Task StartCall_WhenTheRingWasLostBeforeRinging_FailsUnavailableAndLeavesTheUsersFree()
+    {
+        await using var chat = await fixture.ChatAsync();
+        fixture.Faults.RefuseMarkRingingOnce();
+
+        await chat.SenderConnection.StartCallAsync(chat.ConversationId).ShouldFailWithAsync(HubErrors.Unavailable);
+
+        (await chat.SenderConnection.StartCallAsync(chat.ConversationId)).CallId.ShouldNotBeNullOrEmpty();
+    }
+
+    [Fact]
     public async Task StartCall_WhenLockingTheCalleeFails_LeavesNoTraceAfterTheRingDeadline()
     {
         await using var chat = await fixture.ChatAsync();
