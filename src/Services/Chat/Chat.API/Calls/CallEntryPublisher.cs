@@ -23,7 +23,7 @@ public sealed class CallEntryPublisher(
     IHubContext<ChatHub, IChatClient> hub,
     ILogger<CallEntryPublisher> logger)
 {
-    public async Task PublishAsync(CallEntry entry, CancellationToken ct)
+    public async Task PublishAsync(CallEntry entry)
     {
         var message = new MessageCreatedEvent(
             entry.MessageId, entry.ConversationId, entry.CallerId, entry.CalleeId, "", null, entry.CreatedAt,

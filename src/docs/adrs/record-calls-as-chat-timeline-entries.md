@@ -51,6 +51,9 @@ A call entry is a message with `Kind = "call"`, written through the same pipelin
 - **No history.** The smallest option, but a missed call leaves no trace once its notification is dismissed.
 - **The call id as the message id, from the start of the call.** It would sort the entry where the call began, but
   it breaks the catch-up's ordering assumption for any call longer than the safety window.
+- **One call record for every layer.** The storage document, the list preview, the event, the API response and the
+  hub notification each have their own small call record, as text messages do. Merging any two would tie two formats
+  together: the event and API are snake_case JSON, the hub is camelCase, and Marten stores the documents as they are.
 
 ## Consequences
 
