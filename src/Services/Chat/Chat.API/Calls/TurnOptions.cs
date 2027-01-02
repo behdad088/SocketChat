@@ -16,6 +16,15 @@ public sealed class TurnOptions
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Secret) && TurnUrls.Length > 0;
 
+    public bool IsLocalOnly => TurnUrls.All(url => Host(url) is "localhost" or "127.0.0.1" or "[::1]");
+
+    private static string Host(string url)
+    {
+        var address = url[(url.IndexOf(':') + 1)..].Split('?')[0];
+        var end = address.StartsWith('[') ? address.IndexOf(']') + 1 : address.IndexOf(':');
+        return (end > 0 ? address[..end] : address).ToLowerInvariant();
+    }
+
     private static string[] WithoutBlanks(string[]? urls) =>
         urls?.Where(url => !string.IsNullOrWhiteSpace(url)).ToArray() ?? [];
 }

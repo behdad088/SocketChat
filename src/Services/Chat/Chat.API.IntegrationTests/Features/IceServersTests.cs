@@ -132,12 +132,34 @@ public class IceServersTests(ChatApiFixture fixture)
         logs.Messages.ShouldContain("TURN uses the development secret: set Turn__Secret and coturn's static-auth-secret");
     }
 
-    [Fact]
-    public void Startup_InDevelopmentWithTheDevSecret_DoesNotWarn()
+    [Theory]
+    [InlineData("turn:turn.test:3478?transport=udp")]
+    [InlineData("turns:TURN.TEST")]
+    public void Startup_InDevelopmentWithTheDevSecretAndAPublicTurnUrl_Warns(string url)
     {
         var logs = new CapturedLogs();
         using var host = fixture.CreateHost().WithWebHostBuilder(builder => builder
             .UseSetting("Turn:Secret", "socketchat-dev-turn-secret")
+            .UseSetting("Turn:TurnUrls:0", "turn:localhost:3478?transport=udp")
+            .UseSetting("Turn:TurnUrls:1", url)
+            .ConfigureTestServices(services => services.AddSingleton<ILoggerFactory>(new LoggerFactory([logs]))));
+
+        host.CreateClient().Dispose();
+
+        logs.Messages.ShouldContain("TURN uses the development secret: set Turn__Secret and coturn's static-auth-secret");
+    }
+
+    [Theory]
+    [InlineData("turn:localhost:3478?transport=udp", "turn:localhost:3478?transport=tcp")]
+    [InlineData("turn:127.0.0.1:3478", "turn:[::1]:3478")]
+    [InlineData("TURN:LOCALHOST", "turn:localhost")]
+    public void Startup_InDevelopmentWithTheDevSecretAndLocalTurnUrls_DoesNotWarn(string first, string second)
+    {
+        var logs = new CapturedLogs();
+        using var host = fixture.CreateHost().WithWebHostBuilder(builder => builder
+            .UseSetting("Turn:Secret", "socketchat-dev-turn-secret")
+            .UseSetting("Turn:TurnUrls:0", first)
+            .UseSetting("Turn:TurnUrls:1", second)
             .ConfigureTestServices(services => services.AddSingleton<ILoggerFactory>(new LoggerFactory([logs]))));
 
         host.CreateClient().Dispose();

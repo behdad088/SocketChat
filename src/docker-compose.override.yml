@@ -221,18 +221,10 @@ services:
   coturn:
     container_name: coturn
     restart: unless-stopped
-    # A local-only secret and relay settings; a deployment sets its own secret and its public external-ip.
+    # A local-only secret; a deployment sets its own secret and its public external-ip.
     command:
-      - -c
-      - /etc/coturn/turnserver.conf
       - --static-auth-secret=socketchat-dev-turn-secret
       - --external-ip=127.0.0.1
-    volumes:
-      - ./coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
-    ports:
-      - "3478:3478/udp"
-      - "3478:3478/tcp"
-      - "49160-49260:49160-49260/udp"
 
   web:
     container_name: web
