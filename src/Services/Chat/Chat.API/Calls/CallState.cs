@@ -2,6 +2,8 @@ namespace Chat.Api.Calls;
 
 public static class CallStates
 {
+    // Stored until both users are locked; never sent to clients.
+    public const string Starting = "starting";
     public const string Ringing = "ringing";
     public const string Connecting = "connecting";
     public const string Connected = "connected";
@@ -17,6 +19,13 @@ public enum CallSide
     Callee
 }
 
+public enum CallRejoinResult
+{
+    NotFound,
+    Rebound,
+    Unchanged
+}
+
 public enum CallDeadlineKind
 {
     Ring,
@@ -27,9 +36,11 @@ public enum CallDeadlineKind
     Entry
 }
 
-public sealed record DueCallDeadline(string CallId, CallDeadlineKind Kind);
+// ClaimedUntil is the claim score TakeDueAsync wrote (Unix ms).
+public sealed record DueCallDeadline(string CallId, CallDeadlineKind Kind, long ClaimedUntil);
 
-public sealed record CallEnding(string Outcome, int? DurationSeconds, string MessageId, DateTimeOffset EndedAt);
+public sealed record CallEnding(
+    string Outcome, int? DurationSeconds, string MessageId, DateTimeOffset EndedAt, bool Unannounced = false);
 
 public sealed record CallState(
     string CallId,

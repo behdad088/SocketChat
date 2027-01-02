@@ -3,6 +3,7 @@ using System.Text.Json;
 using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Push;
 using Chat.Storage.Documents;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.SignalR.Client;
 
 namespace Chat.API.IntegrationTests.Calls;
@@ -41,6 +42,33 @@ public class CallPushTests(ChatApiFixture fixture)
     {
         var (caller, _, conversationId) = await PeopleAsync();
         await using var callerConnection = await fixture.ConnectUserAsync(caller);
+
+        var call = await callerConnection.StartCallAsync(conversationId);
+
+        call.CalleeReachable.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task StartCall_ToAnOfflineCalleeWithAMutedChat_IsNotReachable()
+    {
+        var (caller, callee, conversationId) = await PeopleAsync();
+        await fixture.Seed.SetPreferencesAsync(callee, caller, ChannelState.Muted, isPinned: null);
+        await fixture.Seed.PushSubscriptionAsync(callee);
+        await using var callerConnection = await fixture.ConnectUserAsync(caller);
+
+        var call = await callerConnection.StartCallAsync(conversationId);
+
+        call.CalleeReachable.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task StartCall_ToAnOfflineCalleeWhenWebPushIsOff_IsNotReachable()
+    {
+        await using var host = fixture.CreateHost().WithWebHostBuilder(builder =>
+            builder.UseSetting("WebPush:PublicKey", ""));
+        var (caller, callee, conversationId) = await PeopleAsync();
+        await fixture.Seed.PushSubscriptionAsync(callee);
+        await using var callerConnection = await fixture.ConnectUserAsync(caller, host);
 
         var call = await callerConnection.StartCallAsync(conversationId);
 

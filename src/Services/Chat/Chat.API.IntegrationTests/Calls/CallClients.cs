@@ -1,3 +1,4 @@
+using Chat.API.IntegrationTests.Infrastructure;
 using Chat.Api.Hubs;
 using Microsoft.AspNetCore.SignalR.Client;
 
@@ -31,6 +32,14 @@ public static class CallClients
 
     public static Task RejoinAsync(this HubConnection connection, string callId) =>
         connection.InvokeAsync(nameof(ChatHub.RejoinCall), new CallRequest(callId));
+
+    public static async Task<string> ConnectedCallAsync(HubChat chat)
+    {
+        var call = await chat.SenderConnection.StartCallAsync(chat.ConversationId);
+        await chat.RecipientConnection.AcceptAsync(call.CallId);
+        await chat.RecipientConnection.ConnectedAsync(call.CallId);
+        return call.CallId;
+    }
 
     public static Recorded<T> Record<T>(this HubConnection connection, string method) => new(connection, method);
 

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Chat.Api.Calls;
 
 namespace Chat.API.IntegrationTests.Infrastructure;
 
@@ -16,6 +17,8 @@ public sealed class ChatFaults
     private readonly ConcurrentDictionary<string, byte> _presence = new();
     private readonly ConcurrentDictionary<string, bool> _peerLookup = new();
     private readonly ConcurrentDictionary<string, byte> _lastOnline = new();
+    private readonly ConcurrentDictionary<(string CallId, CallDeadlineKind Kind), byte> _schedule = new();
+    private readonly ConcurrentDictionary<string, byte> _lockUser = new();
     private readonly ConcurrentDictionary<string, Func<Task>> _afterTakeDueOffline = new();
     private readonly ConcurrentDictionary<string, Func<Task>> _beforeIsPending = new();
     private readonly ConcurrentDictionary<string, Func<Task>> _afterCorrelationLookup = new();
@@ -125,6 +128,17 @@ public sealed class ChatFaults
 
     public Task RunAfterMessageCommitAsync(string messageId, CancellationToken ct) =>
         _afterMessageCommit.TryRemove(messageId, out var action) ? action(ct) : Task.CompletedTask;
+
+    // Keyed by call id: the call store knows no conversation.
+    public void FailScheduleOnce(string callId, CallDeadlineKind kind) => _schedule[(callId, kind)] = 0;
+
+    public bool TakeScheduleFailure(string callId, CallDeadlineKind kind) => _schedule.TryRemove((callId, kind), out _);
+
+    public void FailLockUser(string userId) => _lockUser[userId] = 0;
+
+    public void RestoreLockUser(string userId) => _lockUser.TryRemove(userId, out _);
+
+    public bool LockUserFails(string userId) => _lockUser.ContainsKey(userId);
 
     public void Clear(string conversationId)
     {

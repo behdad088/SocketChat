@@ -65,7 +65,8 @@ public sealed partial class ChatHub
         await CallStateAsync(() => calls.EndAsync(request.CallId, CallerId, Context.ConnectionId));
     }
 
-    // A signal over the call-signal jar is dropped without an error, as typing is.
+    // The client sends signals without waiting for a reply, so a signal over the call-signal jar is dropped without an
+    // error.
     [Authorize(Policy = ChatPolicies.CanWrite)]
     public async Task CallSignal(CallSignalRequest request)
     {

@@ -36,7 +36,7 @@ public sealed class CallReferee(
 
     private static readonly CallEndRule CalleeDeclines = Rule((CallStates.Ringing, CallOutcomes.Declined));
 
-    private static readonly CallEndRule CalleeBusy = Rule((CallStates.Ringing, CallOutcomes.Busy));
+    private static readonly CallEndRule CalleeBusy = Rule((CallStates.Starting, CallOutcomes.Busy));
 
     private static readonly CallEndRule RingTimesOut = Rule((CallStates.Ringing, CallOutcomes.Missed));
 
@@ -54,7 +54,7 @@ public sealed class CallReferee(
     {
         var now = timeProvider.GetUtcNow();
         var call = new CallState(
-            Ulid.NewUlid(now).ToString(), conversationId, callerId, calleeId, CallStates.Ringing, connectionId, null,
+            Ulid.NewUlid(now).ToString(), conversationId, callerId, calleeId, CallStates.Starting, connectionId, null,
             now, null, null, null, null, null, null);
 
         await store.CreateAsync(call);
@@ -74,13 +74,20 @@ public sealed class CallReferee(
             return null;
         }
 
+        if (!await store.TryMarkRingingAsync(call.CallId))
+        {
+            await ReleaseUsersAsync(call);
+            await store.CancelAsync(call.CallId, CallDeadlineKind.Ring);
+            return null;
+        }
+
         var online = await IsOnlineAsync(calleeId);
         await store.ScheduleAsync(call.CallId, CallDeadlineKind.Push, online ? now + Options.PushDelay : now);
         await SendAsync(
             () => hub.Clients.User(calleeId).IncomingCall(
                 new IncomingCallNotification(call.CallId, conversationId, callerId)),
             "IncomingCall", call.CallId);
-        return new StartCallResult(call.CallId, online || await HasSubscriptionsAsync(calleeId, ct));
+        return new StartCallResult(call.CallId, online || await CanNotifyAsync(calleeId, callerId, ct));
     }
 
     public async Task AcknowledgeAsync(string callId, string userId)
@@ -97,11 +104,14 @@ public sealed class CallReferee(
     {
         var call = await store.GetAsync(callId);
         var now = timeProvider.GetUtcNow();
-        if (call is null || call.CalleeId != userId || !await store.TryAcceptAsync(callId, connectionId, now))
+        if (call is null || call.CalleeId != userId || call.State != CallStates.Ringing)
+            return false;
+
+        await store.ScheduleAsync(callId, CallDeadlineKind.Connect, now + Options.ConnectTimeout);
+        if (!await store.TryAcceptAsync(callId, connectionId, now))
             return false;
 
         logger.LogInformation("Call {CallId} accepted", callId);
-        await store.ScheduleAsync(callId, CallDeadlineKind.Connect, now + Options.ConnectTimeout);
         await store.CancelAsync(callId, CallDeadlineKind.Ring);
         await store.CancelAsync(callId, CallDeadlineKind.Push);
         await SendAsync(
@@ -170,12 +180,14 @@ public sealed class CallReferee(
         var call = callId is null ? null : await store.GetAsync(callId);
         var side = call?.SideOf(connection.ConnectionId);
         var now = timeProvider.GetUtcNow();
-        if (call is null || side is null ||
-            !await store.TryMarkLostAsync(call.CallId, side.Value, connection.ConnectionId, now))
+        if (call is null || side is null || call.State == CallStates.Ended)
+            return;
+
+        await store.ScheduleAsync(call.CallId, RejoinKind(side.Value), now + Options.RejoinGrace);
+        if (!await store.TryMarkLostAsync(call.CallId, side.Value, connection.ConnectionId, now))
             return;
 
         logger.LogInformation("Call {CallId} lost its {Side} connection", call.CallId, side);
-        await store.ScheduleAsync(call.CallId, RejoinKind(side.Value), now + Options.RejoinGrace);
         await SendUpdatedAsync(call, CallStates.Reconnecting);
     }
 
@@ -186,13 +198,19 @@ public sealed class CallReferee(
             : userId == call.CallerId ? CallSide.Caller
             : userId == call.CalleeId ? CallSide.Callee
             : null;
-        if (call is null || side is null || !await store.TryRejoinAsync(callId, side.Value, connectionId))
+        if (call is null || side is null)
             return false;
+
+        // A bound tab rejoins whenever it hears reconnecting, so answering a rejoin that changed nothing would loop.
+        var result = await store.TryRejoinAsync(callId, side.Value, connectionId);
+        if (result != CallRejoinResult.Rebound)
+            return result == CallRejoinResult.Unchanged;
 
         logger.LogInformation("Call {CallId} rejoined by the {Side}", callId, side);
         await store.CancelAsync(callId, RejoinKind(side.Value));
-        var state = (await store.GetAsync(callId))?.State ?? call.State;
-        await SendUpdatedAsync(call, state);
+        var rejoined = await store.GetAsync(callId) ?? call;
+        var otherLost = side == CallSide.Caller ? rejoined.CalleeLostAt : rejoined.CallerLostAt;
+        await SendUpdatedAsync(call, otherLost is null ? rejoined.State : CallStates.Reconnecting);
         return true;
     }
 
@@ -210,9 +228,8 @@ public sealed class CallReferee(
             "IncomingCall", call.CallId);
     }
 
-    // A wake-up that no longer matches the call is cancelled. An entry wake-up stays claimed, and so comes due again
-    // after the claim lease, while its publish fails or its call is still live: cancelling it then could remove the
-    // wake-up an ending has just scheduled under the same member.
+    // A handled wake-up is released only while it still holds this claim, so a deadline rescheduled meanwhile under the
+    // same member survives. An entry wake-up whose publish fails stays claimed and comes due again after the lease.
     public async Task HandleDueAsync(DueCallDeadline due, CancellationToken ct)
     {
         var call = await store.GetAsync(due.CallId);
@@ -220,10 +237,14 @@ public sealed class CallReferee(
         {
             case CallDeadlineKind.Entry when call?.Ending is { } ending:
                 await ReleaseUsersAsync(call);
+                if (ending.Unannounced && !await AnnounceAsync(call, ending))
+                    return;
                 await PublishEntryAsync(call, ending);
                 return;
-            case CallDeadlineKind.Entry when call is not null:
-                return;
+            case CallDeadlineKind.Ring when call?.State == CallStates.Starting:
+                await ReleaseUsersAsync(call);
+                await store.DeleteAsync(call.CallId);
+                break;
             case CallDeadlineKind.Ring when call?.State == CallStates.Ringing:
                 await TryEndAsync(call, RingTimesOut, announce: true);
                 break;
@@ -241,7 +262,7 @@ public sealed class CallReferee(
                 break;
         }
 
-        await store.CancelAsync(due.CallId, due.Kind);
+        await store.ReleaseClaimAsync(due);
     }
 
     // The ending order in the relay ADR: the entry deadline first, so a crash after the state change still publishes.
@@ -252,7 +273,7 @@ public sealed class CallReferee(
 
         var now = timeProvider.GetUtcNow();
         await store.ScheduleAsync(call.CallId, CallDeadlineKind.Entry, now + Options.EntryFirstRetry);
-        var ending = await store.TryEndAsync(call.CallId, rule, Ulid.NewUlid(now).ToString(), now);
+        var ending = await store.TryEndAsync(call.CallId, rule, Ulid.NewUlid(now).ToString(), now, announce);
         if (ending is null)
             return;
 
@@ -261,12 +282,30 @@ public sealed class CallReferee(
             "Call {CallId} ended {Outcome} after {DurationSeconds} s",
             call.CallId, ending.Outcome, ending.DurationSeconds);
         await ReleaseUsersAsync(call);
-        if (announce)
-            await SendAsync(
+        // A CallEnded that couldn't be sent leaves the entry to the entry wake-up, which sends it first.
+        if (announce && !await AnnounceAsync(call, ending))
+            return;
+        await PublishEntryAsync(call, ending);
+    }
+
+    private async Task<bool> AnnounceAsync(CallState call, CallEnding ending)
+    {
+        if (!await SendAsync(
                 () => hub.Clients.Users([call.CallerId, call.CalleeId]).CallEnded(
                     new CallEndedNotification(call.CallId, ending.Outcome, ending.DurationSeconds)),
-                "CallEnded", call.CallId);
-        await PublishEntryAsync(call, ending);
+                "CallEnded", call.CallId))
+            return false;
+
+        try
+        {
+            await store.MarkAnnouncedAsync(call.CallId);
+        }
+        catch (CallStateUnavailableException exception)
+        {
+            logger.LogWarning(exception, "Could not mark call {CallId} announced", call.CallId);
+        }
+
+        return true;
     }
 
     private async Task ReleaseUsersAsync(CallState call)
@@ -319,15 +358,17 @@ public sealed class CallReferee(
                 new CallUpdatedNotification(call.CallId, state)),
             "CallUpdated", call.CallId);
 
-    private async Task SendAsync(Func<Task> send, string @event, string callId)
+    private async Task<bool> SendAsync(Func<Task> send, string @event, string callId)
     {
         try
         {
             await send();
+            return true;
         }
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not send {Event} for call {CallId}", @event, callId);
+            return false;
         }
     }
 
@@ -338,16 +379,17 @@ public sealed class CallReferee(
         await scope.ServiceProvider.GetRequiredService<CallNotifier>().NotifyIncomingAsync(call, ct);
     }
 
-    private async Task<bool> HasSubscriptionsAsync(string userId, CancellationToken ct)
+    private async Task<bool> CanNotifyAsync(string calleeId, string callerId, CancellationToken ct)
     {
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            return await scope.ServiceProvider.GetRequiredService<CallNotifier>().HasSubscriptionsAsync(userId, ct);
+            return await scope.ServiceProvider.GetRequiredService<CallNotifier>()
+                .CanNotifyAsync(calleeId, callerId, ct);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogWarning(exception, "Could not read the push subscriptions of callee {UserId}", userId);
+            logger.LogWarning(exception, "Could not read the push subscriptions of callee {UserId}", calleeId);
             return false;
         }
     }

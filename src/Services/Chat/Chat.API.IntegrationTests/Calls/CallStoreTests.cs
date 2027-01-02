@@ -113,6 +113,26 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TryMarkRinging_FromStarting_Rings()
+    {
+        var call = await CallInAsync(CallStates.Starting);
+
+        (await _store.TryMarkRingingAsync(call.CallId)).ShouldBeTrue();
+
+        (await _store.GetAsync(call.CallId)).ShouldNotBeNull().State.ShouldBe(CallStates.Ringing);
+    }
+
+    [Fact]
+    public async Task TryAccept_WhileStarting_Fails()
+    {
+        var call = await CallInAsync(CallStates.Starting);
+
+        (await _store.TryAcceptAsync(call.CallId, "test-connection", Now())).ShouldBeFalse();
+
+        (await _store.GetAsync(call.CallId)).ShouldNotBeNull().State.ShouldBe(CallStates.Starting);
+    }
+
+    [Fact]
     public async Task TryMarkConnected_OnlyWhileConnecting()
     {
         var call = await RingingCallAsync();
@@ -128,13 +148,36 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TryEnd_Announced_StoresUnannouncedUntilMarked()
+    {
+        var call = await RingingCallAsync();
+
+        var ending = await _store.TryEndAsync(call.CallId, EndByCaller, NewCallId(), Now(), announce: true);
+
+        ending.ShouldNotBeNull().Unannounced.ShouldBeTrue();
+        (await _store.GetAsync(call.CallId)).ShouldNotBeNull().Ending.ShouldNotBeNull().Unannounced.ShouldBeTrue();
+        await _store.MarkAnnouncedAsync(call.CallId);
+        (await _store.GetAsync(call.CallId)).ShouldNotBeNull().Ending.ShouldNotBeNull().Unannounced.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Get_WithoutTheUnannouncedField_ReadsAsAnnounced()
+    {
+        var call = await RingingCallAsync();
+
+        await _store.TryEndAsync(call.CallId, EndByCaller, NewCallId(), Now(), announce: false);
+
+        (await _store.GetAsync(call.CallId)).ShouldNotBeNull().Ending.ShouldNotBeNull().Unannounced.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task TryEnd_Twice_EndsOnce()
     {
         var call = await RingingCallAsync();
         var first = NewCallId();
 
-        var ending = await _store.TryEndAsync(call.CallId, EndByCaller, first, Now());
-        var second = await _store.TryEndAsync(call.CallId, EndByCaller, NewCallId(), Now());
+        var ending = await _store.TryEndAsync(call.CallId, EndByCaller, first, Now(), announce: false);
+        var second = await _store.TryEndAsync(call.CallId, EndByCaller, NewCallId(), Now(), announce: false);
 
         ending.ShouldBe(new CallEnding(CallOutcomes.Missed, null, first, Now()));
         second.ShouldBeNull();
@@ -151,7 +194,7 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
         await _store.TryMarkConnectedAsync(call.CallId, Now());
 
         var ending = await _store.TryEndAsync(
-            call.CallId, EndByCaller, NewCallId(), Now().AddMilliseconds(252_900));
+            call.CallId, EndByCaller, NewCallId(), Now().AddMilliseconds(252_900), announce: false);
 
         ending.ShouldNotBeNull().Outcome.ShouldBe(CallOutcomes.Completed);
         ending.DurationSeconds.ShouldBe(252);
@@ -163,7 +206,7 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
         var call = await RingingCallAsync();
         await _store.TryAcceptAsync(call.CallId, "connection", Now());
 
-        var ending = await _store.TryEndAsync(call.CallId, EndByCaller, NewCallId(), Now().AddSeconds(5));
+        var ending = await _store.TryEndAsync(call.CallId, EndByCaller, NewCallId(), Now().AddSeconds(5), announce: false);
 
         ending.ShouldNotBeNull().Outcome.ShouldBe(CallOutcomes.Completed);
         ending.DurationSeconds.ShouldBe(0);
@@ -176,7 +219,7 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
         await _store.TryAcceptAsync(call.CallId, "connection", Now());
         var ringOnly = new CallEndRule(new Dictionary<string, string> { [CallStates.Ringing] = CallOutcomes.Missed });
 
-        (await _store.TryEndAsync(call.CallId, ringOnly, NewCallId(), Now())).ShouldBeNull();
+        (await _store.TryEndAsync(call.CallId, ringOnly, NewCallId(), Now(), announce: false)).ShouldBeNull();
 
         (await _store.GetAsync(call.CallId)).ShouldNotBeNull().State.ShouldBe(CallStates.Connecting);
     }
@@ -184,7 +227,7 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task TryEnd_UnknownCall_ReturnsNull()
     {
-        (await _store.TryEndAsync(NewCallId(), EndByCaller, NewCallId(), Now())).ShouldBeNull();
+        (await _store.TryEndAsync(NewCallId(), EndByCaller, NewCallId(), Now(), announce: false)).ShouldBeNull();
     }
 
     [Fact]
@@ -194,9 +237,18 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
         await _store.TryMarkLostAsync(call.CallId, CallSide.Caller, call.CallerConnectionId, Now());
 
         var ending = await _store.TryEndAsync(
-            call.CallId, EndByCaller with { OnlyIfLost = CallSide.Caller }, NewCallId(), Now());
+            call.CallId, EndByCaller with { OnlyIfLost = CallSide.Caller }, NewCallId(), Now(), announce: false);
 
         ending.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task TryRejoin_FromTheBoundConnectionWhileNotLost_IsUnchanged()
+    {
+        var call = await RingingCallAsync();
+
+        (await _store.TryRejoinAsync(call.CallId, CallSide.Caller, call.CallerConnectionId))
+            .ShouldBe(CallRejoinResult.Unchanged);
     }
 
     [Fact]
@@ -204,10 +256,10 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
     {
         var call = await RingingCallAsync();
         await _store.TryMarkLostAsync(call.CallId, CallSide.Caller, call.CallerConnectionId, Now());
-        (await _store.TryRejoinAsync(call.CallId, CallSide.Caller, "new-connection")).ShouldBeTrue();
+        (await _store.TryRejoinAsync(call.CallId, CallSide.Caller, "new-connection")).ShouldBe(CallRejoinResult.Rebound);
 
         var ending = await _store.TryEndAsync(
-            call.CallId, EndByCaller with { OnlyIfLost = CallSide.Caller }, NewCallId(), Now());
+            call.CallId, EndByCaller with { OnlyIfLost = CallSide.Caller }, NewCallId(), Now(), announce: false);
 
         ending.ShouldBeNull();
         var stored = (await _store.GetAsync(call.CallId)).ShouldNotBeNull();
@@ -247,9 +299,9 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
     public async Task TryRejoin_AnEndedCall_Fails()
     {
         var call = await RingingCallAsync();
-        await _store.TryEndAsync(call.CallId, EndByCaller, NewCallId(), Now());
+        await _store.TryEndAsync(call.CallId, EndByCaller, NewCallId(), Now(), announce: false);
 
-        (await _store.TryRejoinAsync(call.CallId, CallSide.Caller, "new-connection")).ShouldBeFalse();
+        (await _store.TryRejoinAsync(call.CallId, CallSide.Caller, "new-connection")).ShouldBe(CallRejoinResult.NotFound);
     }
 
     [Fact]
@@ -257,7 +309,7 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
     {
         var call = await RingingCallAsync();
 
-        (await _store.TryRejoinAsync(call.CallId, CallSide.Callee, "new-connection")).ShouldBeFalse();
+        (await _store.TryRejoinAsync(call.CallId, CallSide.Callee, "new-connection")).ShouldBe(CallRejoinResult.NotFound);
     }
 
     [Fact]
@@ -271,6 +323,31 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ReleaseClaim_WhileClaimed_RemovesTheDeadline()
+    {
+        var call = NewCallId();
+        await _store.ScheduleAsync(call, CallDeadlineKind.Ring, Now());
+        var due = (await TakeDueAsync(call)).ShouldHaveSingleItem();
+
+        await _store.ReleaseClaimAsync(due);
+
+        (await ScoreAsync(call, CallDeadlineKind.Ring)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ReleaseClaim_AfterTheDeadlineWasRescheduled_KeepsIt()
+    {
+        var call = NewCallId();
+        await _store.ScheduleAsync(call, CallDeadlineKind.RejoinCaller, Now());
+        var due = (await TakeDueAsync(call)).ShouldHaveSingleItem();
+        await _store.ScheduleAsync(call, CallDeadlineKind.RejoinCaller, Now().AddSeconds(30));
+
+        await _store.ReleaseClaimAsync(due);
+
+        (await ScoreAsync(call, CallDeadlineKind.RejoinCaller)).ShouldBe(Now().AddSeconds(30).ToUnixTimeMilliseconds());
+    }
+
+    [Fact]
     public async Task TakeDue_ReturnsOnlyDueDeadlines()
     {
         var due = NewCallId();
@@ -280,7 +357,7 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
 
         var taken = await TakeDueAsync(due, later);
 
-        taken.ShouldBe([new DueCallDeadline(due, CallDeadlineKind.Ring)]);
+        taken.ShouldBe([new DueCallDeadline(due, CallDeadlineKind.Ring, ClaimedUntil())]);
     }
 
     [Fact]
@@ -293,7 +370,10 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
         var taken = await TakeDueAsync(call);
 
         taken.ShouldBe(
-            [new DueCallDeadline(call, CallDeadlineKind.Ring), new DueCallDeadline(call, CallDeadlineKind.Push)],
+            [
+                new DueCallDeadline(call, CallDeadlineKind.Ring, ClaimedUntil()),
+                new DueCallDeadline(call, CallDeadlineKind.Push, ClaimedUntil())
+            ],
             ignoreOrder: true);
     }
 
@@ -346,10 +426,12 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
         (await database.KeyTimeToLiveAsync(CallStore.UserKey(call.CallerId))).ShouldNotBeNull().ShouldBeGreaterThan(minimum);
     }
 
-    private async Task<CallState> RingingCallAsync()
+    private Task<CallState> RingingCallAsync() => CallInAsync(CallStates.Ringing);
+
+    private async Task<CallState> CallInAsync(string state)
     {
         var call = new CallState(
-            NewCallId(), NewCallId(), NewUser(), NewUser(), CallStates.Ringing, "caller-connection", null,
+            NewCallId(), NewCallId(), NewUser(), NewUser(), state, "caller-connection", null,
             Now(), null, null, null, null, null, null);
         await _store.CreateAsync(call);
         return call;
@@ -359,6 +441,11 @@ public class CallStoreTests(ChatApiFixture fixture) : IAsyncLifetime
         (await _store.TakeDueAsync(Max)).Where(due => callIds.Contains(due.CallId)).ToList();
 
     private DateTimeOffset Now() => _time.GetUtcNow();
+
+    private long ClaimedUntil() => (Now() + Settings.ClaimLease).ToUnixTimeMilliseconds();
+
+    private Task<double?> ScoreAsync(string callId, CallDeadlineKind kind) =>
+        _redis.GetDatabase().SortedSetScoreAsync(CallStore.DeadlinesKey, $"{kind}:{callId}");
 
     private static string NewUser() => Guid.NewGuid().ToString();
 

@@ -6,7 +6,7 @@ public static class DependencyInjectionExtensions
     {
         services.Configure<WebPushOptions>(configuration.GetSection(WebPushOptions.SectionName));
         services.AddHttpClient<IWebPushSender, WebPushSender>(client => client.Timeout = WebPushSender.Timeout);
-        // Scoped, so each message gets its WebPushSender, and so its HttpClient, from IHttpClientFactory, whose
+        // Transient, so each delivery gets its own WebPushSender, and so its HttpClient, from IHttpClientFactory, whose
         // handlers rotate.
         services.AddTransient<PushDelivery>();
         services.AddScoped<MessageNotifier>();
