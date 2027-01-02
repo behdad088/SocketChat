@@ -25,7 +25,7 @@ public class PartitionedOrderTests(OrderingLabFixture lab)
         var aHolding = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var bDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         // A acks 1 to 3 and leaves 4 unacked; prefetch 1 then keeps 5 and 6 in the queue.
-        var a = await Lab.ConsumeAsync(connection, queue, prefetch: 1, async (message, delivery, channel) =>
+        await using var a = await Lab.ConsumeAsync(connection, queue, prefetch: 1, async (message, delivery, channel) =>
         {
             if (message.Sequence == 4)
             {
@@ -83,27 +83,33 @@ public class PartitionedOrderTests(OrderingLabFixture lab)
             }
         }
 
-        // Fixed ids hash the same on every run, so the split across the two queues is always the same.
-        var conversations = Enumerable.Range(1, 20).Select(n => $"conversation-{n:D2}").ToArray();
-        for (var sequence = 1; sequence <= 5; sequence++)
-            foreach (var conversation in conversations)
-                await Lab.PublishAsync(publisher, exchange, conversation, conversation, sequence);
-        await done.Task.WaitAsync(Timeout);
-
-        var handled = records.ToArray();
-        foreach (var conversation in conversations)
+        try
         {
-            var its = handled.Where(record => record.Conversation == conversation).ToArray();
-            its.Select(record => record.Queue).Distinct().Count().ShouldBe(1);
-            its.Select(record => record.Sequence).ShouldBe([1, 2, 3, 4, 5]);
-        }
+            // Fixed ids hash the same on every run, so the split across the two queues is always the same.
+            var conversations = Enumerable.Range(1, 20).Select(n => $"conversation-{n:D2}").ToArray();
+            for (var sequence = 1; sequence <= 5; sequence++)
+                foreach (var conversation in conversations)
+                    await Lab.PublishAsync(publisher, exchange, conversation, conversation, sequence);
+            await done.Task.WaitAsync(Timeout);
 
-        handled.Select(record => record.Queue).Distinct().Count().ShouldBe(2);
-        // Each queue has two consumers, and single active consumer lets only one of them take messages.
-        foreach (var queue in queues)
-            handled.Where(record => record.Queue == queue).Select(record => record.Consumer).Distinct().Count()
-                .ShouldBe(1);
-        foreach (var consumer in consumers)
-            await consumer.DisposeAsync();
+            var handled = records.ToArray();
+            foreach (var conversation in conversations)
+            {
+                var its = handled.Where(record => record.Conversation == conversation).ToArray();
+                its.Select(record => record.Queue).Distinct().Count().ShouldBe(1);
+                its.Select(record => record.Sequence).ShouldBe([1, 2, 3, 4, 5]);
+            }
+
+            handled.Select(record => record.Queue).Distinct().Count().ShouldBe(2);
+            // Each queue has two consumers, and single active consumer lets only one of them take messages.
+            foreach (var queue in queues)
+                handled.Where(record => record.Queue == queue).Select(record => record.Consumer).Distinct().Count()
+                    .ShouldBe(1);
+        }
+        finally
+        {
+            foreach (var consumer in consumers)
+                await consumer.DisposeAsync();
+        }
     }
 }

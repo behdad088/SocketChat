@@ -48,6 +48,19 @@ public class Endpoint(
             return;
         }
 
+        // Checked again after the commit: an account deletion that committed after the first check didn't see this
+        // document.
+        await using (var session = store.LightweightSession())
+        {
+            if (await session.LoadAsync<ProfileDocument>(caller, ct) is { IsDeleted: true })
+            {
+                session.Delete<UserSettingsDocument>(caller);
+                await session.SaveChangesAsync(ct);
+                await Send.ForbiddenAsync(ct);
+                return;
+            }
+        }
+
         if (attempt is WriteAttempt<SetReadReceiptsResult>.Saved { Value: SetReadReceiptsResult.Applied })
         {
             try

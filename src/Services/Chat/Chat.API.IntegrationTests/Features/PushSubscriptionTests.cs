@@ -2,9 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Chat.API.IntegrationTests.Infrastructure;
+using Chat.Storage.Commands;
 using Chat.Storage.Documents;
 using Marten;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Chat.API.IntegrationTests.Features;
@@ -128,7 +131,6 @@ public class PushSubscriptionTests(ChatApiFixture fixture)
     {
         var caller = await fixture.Seed.ProfileAsync();
         var endpoint = NewEndpoint();
-        (await SaveAsync(caller, Body(endpoint))).Dispose();
         await fixture.Seed.DeleteProfileAsync(caller);
         await StoreAsync(caller, endpoint);
 
@@ -136,6 +138,41 @@ public class PushSubscriptionTests(ChatApiFixture fixture)
 
         response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await LoadAsync(endpoint)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Save_WhenTheAccountIsDeletedDuringTheSave_LeavesNoSubscription()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        var endpoint = NewEndpoint();
+        await using var host = HostWith(services => services.AddSingleton<SavePushSubscription>(provider =>
+        {
+            var save = provider.GetRequiredService<SavePushSubscriptionCommand>().Execute;
+            return async (session, parameters, ct) =>
+            {
+                await fixture.Seed.DeleteProfileAsync(caller);
+                await save(session, parameters, ct);
+            };
+        }));
+
+        using var response = await SaveAsync(host, caller, Body(endpoint));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await LoadAsync(endpoint)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Save_WhenTheTrimFails_StillAnswersNoContent()
+    {
+        var caller = await fixture.Seed.ProfileAsync();
+        var endpoint = NewEndpoint();
+        await using var host = HostWith(services => services.AddSingleton<TrimPushSubscriptions>(
+            (_, _, _) => throw new InvalidOperationException("The trim failed")));
+
+        using var response = await SaveAsync(host, caller, Body(endpoint));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await LoadAsync(endpoint)).ShouldNotBeNull();
     }
 
     private static string NewEndpoint() => $"https://push.test/{Guid.NewGuid():N}";
@@ -149,6 +186,17 @@ public class PushSubscriptionTests(ChatApiFixture fixture)
             auth
         }
     };
+
+    private WebApplicationFactory<Chat.Api.Program> HostWith(Action<IServiceCollection> configure) =>
+        fixture.CreateHost().WithWebHostBuilder(builder => builder.ConfigureTestServices(configure));
+
+    private static async Task<HttpResponseMessage> SaveAsync(
+        WebApplicationFactory<Chat.Api.Program> host, string caller, object body)
+    {
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", TestTokens.Create(caller));
+        return await client.PutAsJsonAsync(SubscriptionsPath, body);
+    }
 
     private async Task<HttpResponseMessage> SaveAsync(string caller, object body)
     {

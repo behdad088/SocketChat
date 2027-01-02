@@ -136,6 +136,28 @@ describe('MessageList', () => {
     setChatHub(null)
   })
 
+  it('sending a message tells the peer typing stopped', async () => {
+    const typing = vi.fn().mockResolvedValue(undefined)
+    const sendMessage = vi.fn().mockResolvedValue({ messageId: messageId(7), createdAt: '2026-12-30T12:00:00Z' })
+    setChatHub({ typing, sendMessage } as unknown as ChatHub)
+    seed()
+    render(
+      <MemoryRouter initialEntries={['/c/C1']}>
+        <Routes>
+          <Route path="/c/:conversationId" element={<Conversation />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    const box = screen.getByRole('textbox', { name: 'Message' })
+    fireEvent.change(box, { target: { value: 'Test message' } })
+    expect(typing).toHaveBeenLastCalledWith({ conversationId: 'C1', isTyping: true })
+
+    fireEvent.keyDown(box, { key: 'Enter' })
+
+    expect(typing).toHaveBeenLastCalledWith({ conversationId: 'C1', isTyping: false })
+    setChatHub(null)
+  })
+
   it('shows a deleted peer as Deleted user and disables the composer', () => {
     seed(true)
     render(
@@ -181,8 +203,12 @@ describe('jumping to a replied message', () => {
 
   function pendingPage() {
     let resolve!: (value: ReturnType<typeof page>) => void
-    const promise = new Promise<ReturnType<typeof page>>((done) => (resolve = done))
-    return { promise, resolve }
+    let reject!: (reason: Error) => void
+    const promise = new Promise<ReturnType<typeof page>>((done, fail) => {
+      resolve = done
+      reject = fail
+    })
+    return { promise, resolve, reject }
   }
 
   const row = (n: number) => document.querySelector(`[data-message-id="${messageId(n)}"]`)
@@ -275,6 +301,36 @@ describe('jumping to a replied message', () => {
 
     expect((await screen.findByRole('alert')).textContent).toBe("Original message isn't available")
     expect(scrolled).toEqual([])
+  })
+
+  it('the finding bar sits outside the scroller', async () => {
+    const pending = pendingPage()
+    stubApi(vi.fn().mockReturnValueOnce(pending.promise))
+    seedReplyTo(50)
+    const { container } = render(<MessageList conversationId="C1" />)
+    await screen.findByText('Message 50')
+
+    jump()
+
+    const bar = await screen.findByRole('status')
+    expect(bar.closest('.chat-messages')).toBeNull()
+    expect(container.contains(bar)).toBe(true)
+    await act(async () => pending.resolve(page([50], messageId(50))))
+  })
+
+  it('a failed jump page shows one error', async () => {
+    const pending = pendingPage()
+    stubApi(vi.fn().mockReturnValueOnce(pending.promise))
+    seedReplyTo(50)
+    const { container } = render(<MessageList conversationId="C1" />)
+    await screen.findByText('Message 50')
+    jump()
+    await screen.findByRole('status')
+
+    fireEvent.scroll(container.querySelector('.chat-messages') as HTMLElement)
+    await act(async () => pending.reject(new ChatApiError(500)))
+
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
 
   it('toasts when a page fails', async () => {

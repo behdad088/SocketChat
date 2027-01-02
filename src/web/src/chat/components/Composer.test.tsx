@@ -5,7 +5,7 @@ import { useChatStore } from '../store/chatStore.ts'
 import { channelLoaded } from '../store/reducers/channels.ts'
 import { historyLoaded } from '../store/reducers/messages.ts'
 import { channelDto, messageDto, messageId, received, seedChat } from '../../test/chatFixtures.ts'
-import Composer from './Composer.tsx'
+import Composer, { MAX_MESSAGE_LENGTH } from './Composer.tsx'
 
 vi.mock('./EmojiPanel.tsx', () => ({
   default: ({ onPick }: { onPick(emoji: string): void }) => (
@@ -63,7 +63,7 @@ describe('Composer', () => {
     const onSend = vi.fn()
     render(<Composer onSend={onSend} disabled={false} />)
 
-    fireEvent.change(input(), { target: { value: 'a'.repeat(4001) } })
+    fireEvent.change(input(), { target: { value: 'a'.repeat(MAX_MESSAGE_LENGTH + 1) } })
     fireEvent.keyDown(input(), { key: 'Enter' })
 
     expect(sendButton().disabled).toBe(true)
@@ -74,7 +74,7 @@ describe('Composer', () => {
     const onSend = vi.fn()
     render(<Composer onSend={onSend} disabled={false} />)
 
-    fireEvent.change(input(), { target: { value: 'a'.repeat(4000) } })
+    fireEvent.change(input(), { target: { value: 'a'.repeat(MAX_MESSAGE_LENGTH) } })
 
     expect(sendButton().disabled).toBe(false)
   })
@@ -158,7 +158,7 @@ describe('Composer', () => {
     const onTextChange = vi.fn()
     render(<Composer onSend={vi.fn()} onTextChange={onTextChange} disabled={false} />)
 
-    fireEvent.change(input(), { target: { value: 'a'.repeat(4001) } })
+    fireEvent.change(input(), { target: { value: 'a'.repeat(MAX_MESSAGE_LENGTH + 1) } })
     fireEvent.keyDown(input(), { key: 'Enter' })
 
     expect(onTextChange).not.toHaveBeenCalledWith('')
@@ -189,6 +189,18 @@ describe('Composer', () => {
       fireEvent.keyDown(input(), { key: 'Escape' })
 
       expect(onCancelReply).toHaveBeenCalled()
+    })
+
+    it('Escape with the picker open closes only the picker', async () => {
+      const onCancelReply = vi.fn()
+      render(<Composer onSend={vi.fn()} replyTo={target()} onCancelReply={onCancelReply} disabled={false} />)
+      fireEvent.click(emojiButton())
+      await pickEmoji()
+
+      fireEvent.keyDown(input(), { key: 'Escape' })
+
+      expect(screen.queryByRole('button', { name: '😀' })).toBeNull()
+      expect(onCancelReply).not.toHaveBeenCalled()
     })
 
     it('picking a message to reply to focuses the input', () => {

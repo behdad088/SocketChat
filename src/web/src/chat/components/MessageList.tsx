@@ -84,7 +84,7 @@ function MessageList({ conversationId, onReply = () => {} }: MessageListProps) {
     const bottom = element.scrollHeight - element.scrollTop - element.clientHeight < EDGE_PX
     stickToBottom.current = bottom
     setAtBottom(bottom)
-    if (element.scrollTop < EDGE_PX && hasOlder && !olderFailed) loadOlder()
+    if (element.scrollTop < EDGE_PX && hasOlder && !olderFailed && !jump.current) loadOlder()
   }
 
   useLayoutEffect(() => {
@@ -109,15 +109,7 @@ function MessageList({ conversationId, onReply = () => {} }: MessageListProps) {
   }, [highlight])
 
   return (
-    <div className="chat-messages" ref={scroller} onScroll={onScroll}>
-      {olderFailed && (
-        <p className="chat-list-note" role="alert">
-          Couldn't load older messages.{' '}
-          <button type="button" className="chat-link-button" onClick={loadOlder}>
-            Retry
-          </button>
-        </p>
-      )}
+    <div className="chat-messages-pane">
       {finding && (
         <p className="chat-find-bar" role="status">
           Finding message…{' '}
@@ -126,30 +118,40 @@ function MessageList({ conversationId, onReply = () => {} }: MessageListProps) {
           </button>
         </p>
       )}
-      <ol className="chat-message-list">
-        {messages.map((message) =>
-          message.call ? (
-            <CallEntryBubble key={message.id} message={message} call={message.call} own={message.senderId === me} />
-          ) : (
-            <MessageBubble
-              key={message.id}
-              message={message}
-              own={message.senderId === me}
-              tick={selectTick(message, channel)}
-              onRetry={(correlationId) => void retry(correlationId)}
-              onReply={onReply}
-              onJump={(messageId) => void jumpTo(messageId)}
-              onError={(text) => setToast({ text, at: Date.now() })}
-              highlighted={highlight?.id === message.id}
-            />
-          ),
+      <div className="chat-messages" ref={scroller} onScroll={onScroll}>
+        {olderFailed && (
+          <p className="chat-list-note" role="alert">
+            Couldn't load older messages.{' '}
+            <button type="button" className="chat-link-button" onClick={loadOlder}>
+              Retry
+            </button>
+          </p>
         )}
-      </ol>
-      {toast && (
-        <p className="chat-toast" role="alert">
-          {toast.text}
-        </p>
-      )}
+        <ol className="chat-message-list">
+          {messages.map((message) =>
+            message.call ? (
+              <CallEntryBubble key={message.id} message={message} call={message.call} own={message.senderId === me} />
+            ) : (
+              <MessageBubble
+                key={message.id}
+                message={message}
+                own={message.senderId === me}
+                tick={selectTick(message, channel)}
+                onRetry={(correlationId) => void retry(correlationId)}
+                onReply={onReply}
+                onJump={(messageId) => void jumpTo(messageId)}
+                onError={(text) => setToast({ text, at: Date.now() })}
+                highlighted={highlight?.id === message.id}
+              />
+            ),
+          )}
+        </ol>
+        {toast && (
+          <p className="chat-toast" role="alert">
+            {toast.text}
+          </p>
+        )}
+      </div>
     </div>
   )
 }
