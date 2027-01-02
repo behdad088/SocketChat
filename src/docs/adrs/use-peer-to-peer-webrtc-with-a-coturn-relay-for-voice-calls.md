@@ -141,9 +141,17 @@ Every key expires after 6 h at the latest, so a bug can never leave a user busy 
   loads `docker-compose.override.yml`, the dev override, with its public secret `socketchat-dev-turn-secret` and
   `external-ip=127.0.0.1`. Your override sets coturn's `--static-auth-secret` and `--external-ip`, and Chat.API's
   `Turn__Secret`, `Turn__StunUrls` and `Turn__TurnUrls`, with the same secret on both sides and the public host name in
-  the URLs. Chat.API warns at startup outside Development if it still has the dev secret, and refuses to start on a
-  TURN URL without `turn:` or `turns:`, a STUN URL without `stun:` or `stuns:`, or a `Turn__CredentialTtl` outside 1
-  hour to 7 days.
+  the URLs. It also carries everything else the dev override sets for the .NET services (connection strings,
+  certificates, ports), so copying the dev override and changing these values is the easy start.
+- coturn's mount of `coturn/turnserver.conf` and its ports are in `docker-compose.yml`, and coturn reads that file
+  without `-c`, so an override's `command` keeps the deny list, quotas and `no-tcp-relay`. An override that replaces
+  coturn's `volumes` must keep that mount.
+- Chat.API warns at startup when it still has the dev secret: always outside Development, and in Development as soon
+  as a TURN URL names a host other than `localhost`, `127.0.0.1` or `[::1]`. It refuses to start on a TURN URL without
+  `turn:` or `turns:`, a STUN URL without `stun:` or `stuns:`, or a `Turn__CredentialTtl` outside 1 hour to 7 days.
+- Running the services in Production (`ASPNETCORE_ENVIRONMENT=Production`) needs Identity's certificate to be trusted
+  by Chat.API, or `Authentication__MetadataAddress` pointed at Identity's public HTTPS host: only Development accepts
+  the self-signed certificate.
 - Forward 3478 UDP and TCP, and 49160–49260 UDP, from the router to the server. If you widen the port range, raise
   `total-quota` with it.
 - Set coturn's `external-ip` to the public IP, or to `<public IP>/172.28.0.11`. With Docker's bridge network, the

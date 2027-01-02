@@ -49,7 +49,7 @@ if (!app.Services.GetRequiredService<IOptions<WebPushOptions>>().Value.IsConfigu
 var turn = app.Services.GetRequiredService<IOptions<TurnOptions>>().Value;
 if (!turn.IsConfigured)
     app.Logger.LogWarning("TURN is not configured: voice calls are off");
-if (!app.Environment.IsDevelopment() && turn.Secret == TurnOptions.DevelopmentSecret)
+if (turn.Secret == TurnOptions.DevelopmentSecret && (!app.Environment.IsDevelopment() || !turn.IsLocalOnly))
     app.Logger.LogWarning("TURN uses the development secret: set Turn__Secret and coturn's static-auth-secret");
 
 if (app.Environment.IsDevelopment())

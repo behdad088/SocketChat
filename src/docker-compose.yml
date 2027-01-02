@@ -66,6 +66,13 @@
 
   coturn:
     image: coturn/coturn:4.7.0
+    # coturn reads /etc/coturn/turnserver.conf when no -c is given, so an override's command keeps these limits.
+    volumes:
+      - ./coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "49160-49260:49160-49260/udp"
     networks:
       backend:
         ipv4_address: 172.28.0.11 # its own relay address, allowed as a peer in coturn/turnserver.conf
