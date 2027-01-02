@@ -48,8 +48,11 @@ export function callStartAnswered(state: ChatData, result: { callId: string; cal
   )
 }
 
+// A user is locked for the whole ring, so a new IncomingCall means the call that only rang here is over.
 export function incomingCall(state: ChatData, notification: IncomingCallNotification): ChatData {
-  if (state.call) return state
+  const held = state.call
+  if (held && !(held.direction === 'incoming' && held.phase === 'ringing' && !held.bound)) return state
+  if (held?.callId === notification.callId) return state
   const call: ActiveCall = {
     ...idle,
     callId: notification.callId,
@@ -81,14 +84,18 @@ export function callUpdated(state: ChatData, notification: CallUpdatedNotificati
     if (call.phase === 'ended') return call
     switch (notification.state) {
       case 'ringing':
-        return call.phase === 'calling' ? { ...call, phase: 'ringing' } : call
+        return call.phase === 'calling' || call.phase === 'ringing'
+          ? { ...call, phase: 'ringing', reconnecting: false }
+          : call
       case 'connecting':
         if (!call.bound) return null
-        return call.phase === 'calling' || call.phase === 'ringing' ? { ...call, phase: 'connecting' } : call
+        return call.phase === 'calling' || call.phase === 'ringing'
+          ? { ...call, phase: 'connecting', reconnecting: false }
+          : call
       case 'connected':
         return { ...call, phase: 'connected', reconnecting: false }
       case 'reconnecting':
-        return { ...call, reconnecting: true }
+        return call.bound ? { ...call, reconnecting: true } : call
     }
   })
 }

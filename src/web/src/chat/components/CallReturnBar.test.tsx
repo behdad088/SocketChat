@@ -85,4 +85,14 @@ describe('CallReturnBar', () => {
 
     expect(container.innerHTML).toBe('')
   })
+
+  it('hides the phone emoji from screen readers', () => {
+    seed(activeCall({ phase: 'calling', connectedAt: null }))
+    renderBar()
+
+    const link = screen.getByRole('link')
+    expect(link.querySelector('[aria-hidden="true"]')?.textContent).toBe('📞')
+    expect(link.textContent).toContain('📞')
+    expect(screen.queryByRole('link', { name: /📞/ })).toBeNull()
+  })
 })

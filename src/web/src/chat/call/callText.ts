@@ -23,7 +23,8 @@ export function callText(call: { outcome: string; durationSeconds: number | null
   if (call.outcome === 'completed' && call.durationSeconds) {
     return { text: `📞 Voice call · ${formatCallDuration(call.durationSeconds)}`, missed: false }
   }
-  const label = (asCaller ? AS_CALLER : AS_CALLEE)[call.outcome]
+  const labels = asCaller ? AS_CALLER : AS_CALLEE
+  const label = Object.hasOwn(labels, call.outcome) ? labels[call.outcome] : undefined
   if (!label) return { text: '📞 Voice call', missed: false }
   return { text: `📞 ${label}`, missed: !asCaller && (call.outcome === 'missed' || call.outcome === 'busy') }
 }

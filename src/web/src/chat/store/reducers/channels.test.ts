@@ -193,14 +193,35 @@ describe('call entries on the chat list', () => {
     expect(toChannel(channelDto({ conversation_id: 'C1' })).latestCall).toBeNull()
   })
 
-  it('channelLoaded counts only a missed or busy unsaved call from the peer', () => {
-    const call = (n: number, outcome: string) =>
-      received(n, { conversationId: 'C1', content: '', kind: 'call', call: { callId: `call-${n}`, outcome, durationSeconds: null } })
-    const held = messageReceived(messageReceived(session, call(7, 'completed')), call(8, 'missed'))
+  const callEntry = (n: number, outcome: string, senderId = 'peer-C1') =>
+    received(n, {
+      conversationId: 'C1',
+      senderId,
+      content: '',
+      kind: 'call',
+      call: { callId: `call-${n}`, outcome, durationSeconds: null },
+    })
+
+  it.each([
+    ['completed', 0],
+    ['missed', 1],
+    ['busy', 1],
+    ['declined', 0],
+    ['failed', 0],
+  ])('channelLoaded counts an unsaved %s call from the peer as %i unread', (outcome, unread) => {
+    const held = messageReceived(session, callEntry(8, outcome))
 
     const state = channelLoaded(held, channelDto({ conversation_id: 'C1', last_message_id: messageId(1), unread_count: 0 }))
 
-    expect(state.channels.C1.unreadCount).toBe(1)
-    expect(state.channels.C1.latestCall?.outcome).toBe('missed')
+    expect(state.channels.C1.unreadCount).toBe(unread)
+    expect(state.channels.C1.latestCall?.outcome).toBe(outcome)
+  })
+
+  it("channelLoaded doesn't count my own missed call", () => {
+    const held = messageReceived(session, callEntry(8, 'missed', 'me'))
+
+    const state = channelLoaded(held, channelDto({ conversation_id: 'C1', last_message_id: messageId(1), unread_count: 0 }))
+
+    expect(state.channels.C1.unreadCount).toBe(0)
   })
 })

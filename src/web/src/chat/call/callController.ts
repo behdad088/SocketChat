@@ -113,6 +113,8 @@ export function createCallController(deps: CallControllerDeps): CallController {
   let stream: MediaStream | null = null
   let iceServers: RTCIceServer[] = []
   let pendingSignals: CallSignalNotification[] = []
+  // Updates for an outgoing call that came before StartCall answered with its id.
+  let early: { callId: string; replay: () => void }[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
   // Bumped whenever the current call is replaced or abandoned, so a step still awaiting gives up.
@@ -207,6 +209,12 @@ export function createCallController(deps: CallControllerDeps): CallController {
     else if (call?.direction === 'incoming' && call.phase === 'ringing' && !call.bound) tones.play('ringtone')
     else tones.stop()
   }
+  const awaitingId = (callId: string, replay: () => void) => {
+    const call = held()
+    if (call?.direction !== 'outgoing' || call.callId !== null || call.phase === 'ended') return false
+    early.push({ callId, replay })
+    return true
+  }
   const ringingIn = (call: ActiveCall | null) =>
     call?.direction === 'incoming' && call.phase === 'ringing' && !call.bound ? call : null
   // The call id notified as "Unknown caller", renamed once its chat loads while it still rings in a hidden tab.
@@ -232,12 +240,13 @@ export function createCallController(deps: CallControllerDeps): CallController {
     renameNotification(store.call, store.channels)
   })
 
-  return {
+  const controller: CallController = {
     async startCall(conversationId) {
       if (disposed || held()) return
       const channel = useChatStore.getState().channels[conversationId]
       if (!channel) return
       apply((state) => callStarting(state, conversationId, channel.peer.userId))
+      early = []
       const mine = ++attempt
       const stale = () => mine !== attempt
 
@@ -278,6 +287,9 @@ export function createCallController(deps: CallControllerDeps): CallController {
       setTimer(CLIENT_RING_TIMEOUT_MS, () => {
         if (inPhase(callId, 'calling', 'ringing')) hangUp('missed')
       })
+      const replays = early.filter((update) => update.callId === callId)
+      early = []
+      for (const update of replays) update.replay()
     },
 
     async accept() {
@@ -339,7 +351,9 @@ export function createCallController(deps: CallControllerDeps): CallController {
     },
 
     incomingCall(notification) {
-      if (disposed || held()) return
+      const holding = held()
+      if (disposed || (holding && (ringingIn(holding) === null || holding.callId === notification.callId))) return
+      if (holding) attempt += 1
       apply((state) => incomingCall(state, notification))
       const { callId, conversationId } = notification
       void hub.callRinging({ callId }).catch(() => {})
@@ -355,6 +369,7 @@ export function createCallController(deps: CallControllerDeps): CallController {
     },
 
     callAccepted(notification) {
+      if (awaitingId(notification.callId, () => controller.callAccepted(notification))) return
       const call = held()
       if (!call || call.callId !== notification.callId || call.direction !== 'outgoing' || !stream || engine) return
       apply((state) => callAccepted(state, notification))
@@ -369,6 +384,7 @@ export function createCallController(deps: CallControllerDeps): CallController {
     },
 
     callUpdated(notification) {
+      if (awaitingId(notification.callId, () => controller.callUpdated(notification))) return
       const before = held()
       apply((state) => callUpdated(state, notification))
       const after = held()
@@ -413,6 +429,7 @@ export function createCallController(deps: CallControllerDeps): CallController {
       }
       disposed = true
       attempt += 1
+      early = []
       clearTimeout(timer)
       releaseMedia()
       unsubscribe()
@@ -422,4 +439,5 @@ export function createCallController(deps: CallControllerDeps): CallController {
       useChatStore.setState({ call: null })
     },
   }
+  return controller
 }

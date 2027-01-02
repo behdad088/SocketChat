@@ -126,4 +126,58 @@ describe('IncomingCallView', () => {
     expect((screen.getByRole('button', { name: 'Accept' }) as HTMLButtonElement).disabled).toBe(false)
     expect((screen.getByRole('button', { name: 'Decline' }) as HTMLButtonElement).disabled).toBe(false)
   })
+
+  it("keeps Tab on the dialog's buttons", () => {
+    seed(activeCall(ringing))
+    renderView()
+    const dialog = screen.getByRole('dialog')
+    const accept = screen.getByRole('button', { name: 'Accept' })
+    const decline = screen.getByRole('button', { name: 'Decline' })
+    expect(document.activeElement).toBe(accept)
+
+    fireEvent.keyDown(dialog, { key: 'Tab' })
+    expect(document.activeElement).toBe(decline)
+
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(accept)
+  })
+
+  it('moves focus to Decline when Accept is pressed', () => {
+    seed(activeCall(ringing))
+    renderView()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Decline' }))
+  })
+
+  it('returns focus when the call stops ringing', () => {
+    seed(activeCall(ringing))
+    useChatStore.setState({ call: null })
+    render(
+      <MemoryRouter>
+        <button type="button">Outside</button>
+        <IncomingCallView />
+      </MemoryRouter>,
+    )
+    const outside = screen.getByRole('button', { name: 'Outside' })
+    outside.focus()
+
+    act(() => useChatStore.setState({ call: activeCall(ringing) }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Accept' }))
+
+    act(() => useChatStore.setState({ call: null }))
+    expect(document.activeElement).toBe(outside)
+  })
+
+  it('does nothing on Escape', () => {
+    seed(activeCall(ringing))
+    renderView()
+
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+
+    expect(controller.accept).not.toHaveBeenCalled()
+    expect(controller.decline).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeDefined()
+  })
 })

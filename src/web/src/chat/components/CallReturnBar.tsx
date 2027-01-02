@@ -15,7 +15,7 @@ function CallReturnBar() {
   return (
     <Link className="chat-call-return" to={`/c/${call.conversationId}`}>
       <span className="chat-call-return-text">
-        📞 {name} · {callStatusText(call, now)}
+        <span aria-hidden="true">📞</span> {name} · {callStatusText(call, now)}
       </span>
       <span className="chat-call-return-action">Return</span>
     </Link>

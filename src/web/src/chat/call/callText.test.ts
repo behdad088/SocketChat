@@ -19,4 +19,9 @@ describe('callText', () => {
   ])('%s after %s s, as the caller: %s → %s', (outcome, durationSeconds, asCaller, text, missed) => {
     expect(callText({ outcome, durationSeconds }, asCaller)).toEqual({ text, missed })
   })
+
+  it('falls back for an outcome that names an object key', () => {
+    expect(callText({ outcome: 'constructor', durationSeconds: null }, false)).toEqual({ text: '📞 Voice call', missed: false })
+    expect(callText({ outcome: 'constructor', durationSeconds: null }, true)).toEqual({ text: '📞 Voice call', missed: false })
+  })
 })
